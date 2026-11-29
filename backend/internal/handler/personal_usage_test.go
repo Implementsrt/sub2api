@@ -55,7 +55,7 @@ func TestPersonalUsageRows(t *testing.T) {
 	after := before
 	after.ID, after.CreatedAt, after.InputTokens, after.CacheReadTokens = 11, before.CreatedAt.Add(time.Minute), 40, 60
 	repo := &personalUsageRepo{rows: []service.UsageLog{before, after}}
-	h := NewUsageHandler(service.NewUsageService(repo, nil, nil, nil), nil, nil, nil)
+	h := NewUsageHandler(service.NewUsageService(repo, nil, nil, nil), nil, nil, nil, nil)
 	for _, role := range []string{service.RoleAdmin, service.RoleUser} {
 		c, _ := gin.CreateTestContext(httptest.NewRecorder())
 		c.Request = httptest.NewRequest(http.MethodGet, "/usage", nil)
@@ -102,7 +102,7 @@ func TestPersonalUsageRows(t *testing.T) {
 
 func TestPersonalUsageRowsUnavailable(t *testing.T) {
 	id := "unknown-session"
-	h := NewUsageHandler(service.NewUsageService(&userUsageRepoCapture{}, nil, nil, nil), nil, nil, nil)
+	h := NewUsageHandler(service.NewUsageService(&userUsageRepoCapture{}, nil, nil, nil), nil, nil, nil, nil)
 	c, _ := gin.CreateTestContext(httptest.NewRecorder())
 	c.Request = httptest.NewRequest(http.MethodGet, "/usage", nil)
 	c.Set(string(middleware.ContextKeyUser), middleware.AuthSubject{UserID: 42})
@@ -148,7 +148,7 @@ func TestPersonalUsageRowsGuardianLocalMetadata(t *testing.T) {
 	after.InputTokens = 80
 	after.CacheReadTokens = 20
 	repo := &personalUsageRepo{rows: []service.UsageLog{before, after}, identities: map[int64]*personalusage.Identity{10: {ThreadID: guardian}, 11: {ThreadID: guardian}}}
-	h := NewUsageHandler(service.NewUsageService(repo, nil, nil, nil), nil, nil, nil)
+	h := NewUsageHandler(service.NewUsageService(repo, nil, nil, nil), nil, nil, nil, nil)
 	c, _ := gin.CreateTestContext(httptest.NewRecorder())
 	c.Request = httptest.NewRequest("GET", "/usage", nil)
 	c.Set(string(middleware.ContextKeyUser), middleware.AuthSubject{UserID: 42})

@@ -60,9 +60,10 @@ func (h *UsageHandler) personalUsageRows(c *gin.Context, records []service.Usage
 		titles = personalUsageTitles.ResolveDetails(titleCtx, ids)
 		titleCancel()
 	}
+	baseRows := h.userUsageLogs(c, records)
 	out := make([]personalUsageRow, 0, len(records))
 	for i := range records {
-		row := personalUsageRow{UsageLog: *dto.UsageLogFromService(&records[i]).Localized(c.GetHeader("Accept-Language")), CacheDrop: drops[records[i].ID], CacheMonitoringStatus: status}
+		row := personalUsageRow{UsageLog: baseRows[i], CacheDrop: drops[records[i].ID], CacheMonitoringStatus: status}
 		row.UpstreamEstimate = estimates[records[i].ID]
 		info := titles[service.PersonalUsageTitleID(records[i], identities[records[i].ID])]
 		row.SessionName = info.Name
