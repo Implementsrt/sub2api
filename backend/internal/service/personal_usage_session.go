@@ -23,7 +23,7 @@ func ExtractPersonalUsageSessionID(c *gin.Context, body []byte) string {
 			}
 		}
 	}
-	for _, path := range []string{"session_id", "conversation_id", "conversationId", "metadata.session_id", "metadata.conversation_id"} {
+	for _, path := range []string{"session_id", "sessionId", "conversation_id", "conversationId", "metadata.session_id", "metadata.sessionId", "metadata.conversation_id", "metadata.conversationId", "labels.cascade_id"} {
 		if field := gjson.GetBytes(body, path); field.Type == gjson.String {
 			if id := sanitizeSessionID(field.String()); personalUsageSessionUUID.MatchString(id) {
 				return id

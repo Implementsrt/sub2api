@@ -386,6 +386,7 @@ func (h *GatewayHandler) GeminiV1BetaModels(c *gin.Context) {
 	}
 
 	originalUsageSessionID := service.ExtractPersonalUsageSessionID(c, body)
+	originalUsageIdentity := service.ExtractPersonalUsageIdentity(c, body)
 	setOpsRequestContext(c, modelName, stream)
 	setOpsEndpointContext(c, "", int16(service.RequestTypeFromLegacy(stream, false)))
 	pricingCtx, pricingAt := service.WithGatewayTokenRequestPricing(c.Request.Context())
@@ -843,6 +844,7 @@ func (h *GatewayHandler) GeminiV1BetaModels(c *gin.Context) {
 				ForceCacheBilling:  forceCacheBilling,
 				APIKeyService:      h.apiKeyService,
 				SessionID:          sessionID,
+				ForkIdentity:       originalUsageIdentity,
 				ChannelUsageFields: channelUsageFields,
 			}); err != nil {
 				logger.L().With(

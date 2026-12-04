@@ -35,6 +35,13 @@ func ExtractPersonalUsageIdentity(c *gin.Context, body []byte) *personalusage.Id
 		}
 		subagent = strings.ToLower(gjson.Get(raw, "subagent_kind").String())
 	}
+	// Native Antigravity sends the executing cascade in Gemini labels, including
+	// on subagent requests. Its root/parent cascade identifies a different lane.
+	if threadID == "" && subagent == "" && metadata.RequestKind == "" {
+		if identity := personalUsageAntigravityIdentity(body); identity != nil {
+			return identity
+		}
+	}
 	identity := &personalusage.Identity{
 		ThreadID: sanitizeSessionID(threadID),
 		Kind:     sanitizeSessionID(metadata.RequestKind),
