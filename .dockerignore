@@ -53,6 +53,8 @@ coverage/
 /plugins/
 
 # Local config
+/local-runtime/
+/.dev/
 config.yaml
 config.local.yaml
 

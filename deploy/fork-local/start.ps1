@@ -1,5 +1,14 @@
 param([string]$RuntimePath = (Join-Path $PSScriptRoot '..\..\local-runtime'))
 $ErrorActionPreference = 'Stop'
+$targetFile = Join-Path $RuntimePath 'deployment-target.json'
+if (Test-Path -LiteralPath $targetFile) {
+    $deploymentTarget = Get-Content -LiteralPath $targetFile -Raw | ConvertFrom-Json
+    if ($deploymentTarget.target -eq 'WSL') {
+        & (Join-Path $PSScriptRoot '..\wsl.ps1') resume -Distribution $deploymentTarget.distribution
+        if ($LASTEXITCODE -ne 0) { throw 'WSL start failed.' }
+        return
+    }
+}
 . (Join-Path $PSScriptRoot 'dependencies.ps1')
 $runtimePath = [IO.Path]::GetFullPath($RuntimePath)
 $appExe = Join-Path $runtimePath 'sub2api.exe'

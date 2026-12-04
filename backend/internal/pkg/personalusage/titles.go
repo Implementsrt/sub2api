@@ -3,10 +3,8 @@ package personalusage
 import (
 	"bufio"
 	"context"
-	"database/sql"
 	"encoding/json"
 	"io"
-	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -20,8 +18,10 @@ var uuidSession = regexp.MustCompile(`^[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]
 // TitleResolver only reads title metadata on the server's local machine.
 // Each request reads current metadata so renames are visible on refresh.
 type TitleResolver struct {
-	CodexHome  string
-	ClaudeHome string
+	CodexHome          string
+	ClaudeHome         string
+	AntigravityHome    string
+	ClaudeDesktopHomes []string
 }
 
 func NewTitleResolver() *TitleResolver {
@@ -34,7 +34,14 @@ func NewTitleResolver() *TitleResolver {
 	if claudeHome == "" {
 		claudeHome = filepath.Join(home, ".claude")
 	}
-	return &TitleResolver{CodexHome: codexHome, ClaudeHome: claudeHome}
+	antigravityHome := os.Getenv("ANTIGRAVITY_HOME")
+	if antigravityHome == "" {
+		antigravityHome = filepath.Join(home, ".gemini", "antigravity")
+	}
+	return &TitleResolver{
+		CodexHome: codexHome, ClaudeHome: claudeHome, AntigravityHome: antigravityHome,
+		ClaudeDesktopHomes: claudeDesktopHomes(home),
+	}
 }
 
 func cleanTitle(title string) string {
@@ -68,9 +75,9 @@ func (r *TitleResolver) Resolve(ctx context.Context, ids []string) map[string]st
 func (r *TitleResolver) ResolveDetails(ctx context.Context, ids []string) map[string]SessionInfo {
 	result, missing := make(map[string]SessionInfo), make(map[string]bool)
 	for _, id := range ids {
-		// Local Codex/Claude sessions use UUIDs. Never interpolate arbitrary
+		// Local sessions use UUIDs (Desktop also uses local_<UUID>). Never interpolate arbitrary
 		// request headers into filesystem paths or globs.
-		if !uuidSession.MatchString(id) {
+		if !validTitleID(id) {
 			continue
 		}
 		missing[id] = true
@@ -81,6 +88,8 @@ func (r *TitleResolver) ResolveDetails(ctx context.Context, ids []string) map[st
 	titles := make(map[string]string)
 	r.readCodexIndex(ctx, missing, titles)
 	details := r.readCodexDB(ctx, missing, titles) // SQLite names take precedence over the index.
+	r.readClaudeDesktopTitles(ctx, missing, titles)
+	r.readAntigravityTitles(ctx, missing, titles)
 	for id := range missing {
 		if ctx.Err() != nil {
 			break
@@ -114,6 +123,9 @@ func readJSONLines(ctx context.Context, path string, visit func([]byte)) {
 }
 
 func (r *TitleResolver) readCodexIndex(ctx context.Context, ids map[string]bool, titles map[string]string) {
+	if r.CodexHome == "" {
+		return
+	}
 	readJSONLines(ctx, filepath.Join(r.CodexHome, "session_index.jsonl"), func(line []byte) {
 		var row struct {
 			ID    string `json:"id"`
@@ -127,20 +139,10 @@ func (r *TitleResolver) readCodexIndex(ctx context.Context, ids map[string]bool,
 
 func (r *TitleResolver) readCodexDB(ctx context.Context, ids map[string]bool, titles map[string]string) map[string]SessionInfo {
 	details := map[string]SessionInfo{}
-	path := filepath.Join(r.CodexHome, "state_5.sqlite")
-	if _, err := os.Stat(path); err != nil {
+	if r.CodexHome == "" {
 		return details
 	}
-	abs, err := filepath.Abs(path)
-	if err != nil {
-		return details
-	}
-	u := url.URL{Scheme: "file", Path: filepath.ToSlash(abs)}
-	if !strings.HasPrefix(u.Path, "/") {
-		u.Path = "/" + u.Path
-	}
-	u.RawQuery = "mode=ro&_pragma=query_only(1)&_pragma=busy_timeout(100)"
-	db, err := sql.Open("sqlite", u.String())
+	db, err := openTitleDatabase(filepath.Join(r.CodexHome, "state_5.sqlite"))
 	if err != nil {
 		return details
 	}
@@ -239,6 +241,9 @@ func (r *TitleResolver) readCodexDB(ctx context.Context, ids map[string]bool, ti
 }
 
 func (r *TitleResolver) readClaudeTitle(ctx context.Context, id string) string {
+	if r.ClaudeHome == "" || ctx.Err() != nil {
+		return ""
+	}
 	paths, _ := filepath.Glob(filepath.Join(r.ClaudeHome, "projects", "*", id, "custom-title.json"))
 	for _, path := range paths {
 		file, err := os.Open(path)
@@ -250,23 +255,32 @@ func (r *TitleResolver) readClaudeTitle(ctx context.Context, id string) string {
 		}
 		err = json.NewDecoder(io.LimitReader(file, 64<<10)).Decode(&row)
 		file.Close()
-		if err == nil && row.Title != "" {
+		if err == nil && cleanTitle(row.Title) != "" {
 			return row.Title
 		}
 	}
 	logs, _ := filepath.Glob(filepath.Join(r.ClaudeHome, "projects", "*", id+".jsonl"))
-	title := ""
+	title, aiTitle := "", ""
 	for _, path := range logs {
 		readJSONLines(ctx, path, func(line []byte) {
 			var row struct {
 				Type      string `json:"type"`
 				SessionID string `json:"sessionId"`
 				Title     string `json:"customTitle"`
+				AITitle   string `json:"aiTitle"`
 			}
-			if json.Unmarshal(line, &row) == nil && row.Type == "custom-title" && row.SessionID == id && row.Title != "" {
-				title = row.Title
+			if json.Unmarshal(line, &row) == nil && row.SessionID == id {
+				if row.Type == "custom-title" {
+					title = cleanTitle(row.Title)
+				}
+				if row.Type == "ai-title" {
+					aiTitle = cleanTitle(row.AITitle)
+				}
 			}
 		})
 	}
-	return title
+	if title != "" {
+		return title
+	}
+	return aiTitle
 }

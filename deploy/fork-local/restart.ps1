@@ -5,6 +5,16 @@ param(
     [switch]$Check
 )
 $ErrorActionPreference = 'Stop'
+$targetFile = Join-Path $RuntimePath 'deployment-target.json'
+if (Test-Path -LiteralPath $targetFile) {
+    $deploymentTarget = Get-Content -LiteralPath $targetFile -Raw | ConvertFrom-Json
+    if ($deploymentTarget.target -eq 'WSL') {
+        $action = if ($Check) { 'status' } else { 'restart' }
+        & (Join-Path $PSScriptRoot '..\wsl.ps1') $action -Distribution $deploymentTarget.distribution
+        if ($LASTEXITCODE -ne 0) { throw 'WSL restart/check failed.' }
+        return
+    }
+}
 . (Join-Path $PSScriptRoot 'dependencies.ps1')
 $RuntimePath = [IO.Path]::GetFullPath($RuntimePath)
 $appExe = Join-Path $RuntimePath 'sub2api.exe'

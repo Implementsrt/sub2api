@@ -230,3 +230,18 @@ personal.2 将掉缓存标签合并至命中率列，并拆分个人/管理端�
 - 历史工具记录已有会话 ID 的可以直接显示名称；会话 ID 和线程 ID 都没有的历史记录仍显示“— / 工具调用”，提示无会话 ID，不按时间接近猜测归属，也不回填生产数据库。
 
 验证包括元数据/关联优先级、无效 ID、普通同步调用不误判、工具持久化、子线程保留、跨页 SQL 比较作用域、前端标签和缓存提示，以及上游缓存计费与流超时回归。隔离 PostgreSQL schema 验证工具不会成为前序，保留真实模型的前序关系。前端相关 268 项通过；全量 3217 项检查中 3213 项通过，4 项旧测试随后修正并复测相关 16 项通过：推理强度页面测试补齐 Pinia、显式保存隐藏列偏好后测试开启行为；Ultra Fast 文案测试按上游新提示验证受支持模型和套餐，不再断言已移除的协议字段文案。不修改生产代码迁就旧测试。TypeScript 和修改文件 ESLint 通过。构建发布 `0.2.23-personal.15`，下次运行根目录 `restart-local.cmd` 启用；当前服务保持运行。沿用默认保留 3 份构建及回收策略，不自动清理数据库、配置或备份。
+
+## 上游 0.2.27 与桌面会话名称（2026-12-04）
+
+以 `origin/main` 的 `eeb6acdf2` 为基线，该提交已合并官方 main `f7ec8b3ce`（源版本 0.2.27，共 161 个新上游提交），保留本 fork 定制及远端已有修复；恢复分支 `codex/before-upstream-sync-20261204` 保存本地同步前 `bc4b59147`。
+
+- Antigravity 只读 `~/.gemini/antigravity/conversation_summaries.db` 的 `conversation_id/title`；不查询预览、原始摘要及全文消息表。
+- Claude Desktop Code 支持桌面 `claude-code-sessions/<account>/<org>/local_<UUID>.json` 的当前标题，通过明确的桌面/CLI/历史 CLI ID 对应使用记录；回退 `.claude/projects` 的手动和自动标题。每次刷新重读，手动名称优先，消息正文不作为标题。支持独立安装、Microsoft Store 和配置路径。
+- 在原始请求转换前保存显式关联 ID，包括 Claude 两种 `metadata.user_id` 格式及 UUID 会话字段；仅供使用记录/标题查找，不改变粘性路由、请求 ID、缓存和执行线程比较。缺少 ID 的历史请求不按时间或内容猜测。
+- 用户选择 WSL/Docker 交付，接入 Windows 标题目录的只读挂载。统一 `build.ps1 -Target WSL` 构建验证并发布待启用镜像，下次 `restart-local.cmd` 备份后启用；当前服务保持运行。构建、启用互斥；失败保留旧发布；启用前数据库备份失败恢复旧容器，新程序启动后失败不自动回滚数据库。默认保留 3 份发布镜像，保护待启用和被容器引用版本。
+- 实机以容器 UID 1000 验证：Antigravity 3/3、Claude Code 29/31、Codex 100/100 个样本成功解析；不输出真实标题。缺失标题继续留空。SQLite 辅助文件使用限额内存盘，宿主源文件保持只读。
+- 保留远端已有的 Antigravity OAuth 表单类别、HTTP 桥接历史内存限制与插件定价字段隔离修复，以及相应回归测试。
+
+无新增数据库迁移。详细部署与边界见 `deploy/WSL.md`；页面视觉验收由用户完成。
+
+验证通过：后端 `go test -tags unit ./...`，显式关联 ID 提取回归，前端全量 3352 项测试与 TypeScript，7 项 WSL 发布/备份/挂载测试，自动和显式版本参数分发、PowerShell/Bash 语法、Compose 配置及根目录重启只读预检。已发布待启用镜像 `0.2.27-personal.1`，校验程序版本、镜像摘要及 UID 1000 的真实标题读取；当前服务未重启。

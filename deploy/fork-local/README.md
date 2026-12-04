@@ -41,3 +41,7 @@
 构建持有独占 `build.lock`，发布与重启共享 `update.lock`。直接发布只回收本次已发布的中间副本；完整构建成功后仍持有构建锁，可一并回收历史中间副本。单独清理也按相同顺序取得两把锁。清理不修改待启用清单、不切换程序，异常或被占用文件保留，不影响已经成功的发布。只处理命名符合规则的产物，拒绝越界路径及符号链接/目录联接；遇到未知内容保留。不会自动清理数据库、配置、日志、升级备份、原始安装包及测试夹具。
 
 预览：`powershell -NoProfile -ExecutionPolicy Bypass -File deploy/fork-local/cleanup.ps1 -DryRun`；执行时去掉 `-DryRun`，可用 `-KeepReleases 3` 调整（2–10）。清理策略测试：`powershell -NoProfile -ExecutionPolicy Bypass -File deploy/fork-local/test-retention.ps1`，仅移动合成测试文件，不操作真实版本或系统回收站。仅调整维护脚本时不重新编译或递增应用版本。
+
+## WSL/Docker 运行环境
+
+本机选择 WSL 部署时使用 `./deploy/fork-local/build.ps1 -Target WSL`，由同一构建入口生成并发布待启用镜像，不依赖 Windows Go/PostgreSQL。成功后根目录 `restart-local.cmd` 自动转交 WSL 启用流程；本次构建不会停止当前服务。只读标题挂载、备份、恢复边界和镜像保留策略见 `deploy/WSL.md`。

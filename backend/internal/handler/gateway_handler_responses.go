@@ -61,6 +61,7 @@ func (h *GatewayHandler) Responses(c *gin.Context) {
 	}
 
 	originalUsageIdentity := service.ExtractPersonalUsageIdentity(c, body)
+	originalUsageSessionID := service.ExtractPersonalUsageSessionID(c, body)
 	setOpsRequestContext(c, "", false)
 
 	// Validate JSON
@@ -328,7 +329,7 @@ func (h *GatewayHandler) Responses(c *gin.Context) {
 			upstreamEndpoint := GetUpstreamEndpoint(c, account.Platform)
 
 			quotaPlatform := service.QuotaPlatform(c.Request.Context(), apiKey)
-			sessionID := service.ExtractClientSessionID(c)
+			sessionID := originalUsageSessionID
 			usageIdentity := originalUsageIdentity
 			stampForwardRequestedReasoningEffort(result, service.RequestedReasoningEffortFromContext(c.Request.Context()))
 			channelUsageFields := clientRequestedUsageFields(c, channelMapping, reqModel, result.UpstreamModel)

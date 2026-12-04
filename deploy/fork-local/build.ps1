@@ -1,11 +1,22 @@
 param(
     [ValidatePattern('^[a-zA-Z0-9._-]+$')][string]$Version,
     [string]$GoExe,
+    [ValidateSet('Windows', 'WSL')][string]$Target = 'Windows',
+    [string]$Distribution = 'Ubuntu-24.04',
     [string]$RuntimePath = (Join-Path $PSScriptRoot '..\..\local-runtime')
 )
 $ErrorActionPreference = 'Stop'
 $repoPath = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..'))
 $RuntimePath = [IO.Path]::GetFullPath($RuntimePath)
+if ($Target -eq 'WSL') {
+    $wslBuildArguments = @{ Distribution = $Distribution }
+    if ($Version) { $wslBuildArguments.Version = $Version }
+    & (Join-Path $PSScriptRoot '..\wsl.ps1') build @wslBuildArguments
+    if ($LASTEXITCODE -ne 0) { throw 'WSL build failed; previous pending release is unchanged.' }
+    New-Item -ItemType Directory -Path $RuntimePath -Force | Out-Null
+    @{ target = 'WSL'; distribution = $Distribution } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $RuntimePath 'deployment-target.json') -Encoding UTF8
+    return
+}
 if (!$GoExe) {
     $goCommand = Get-Command go -ErrorAction SilentlyContinue
     if ($goCommand) { $GoExe = $goCommand.Source }
