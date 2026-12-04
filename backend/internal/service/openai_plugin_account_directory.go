@@ -109,6 +109,8 @@ func accountReadableSnapshotJSON(account *Account) []byte {
 	}
 	clone := *account
 	clone.Credentials = nil
+	// Fork group pricing stays internal, matching Account's JSON exclusion.
+	clone.NewAPIGroupRate = nil
 	clone.Groups = nil
 	clone.AccountGroups = nil
 	data, err := json.Marshal(&clone)
