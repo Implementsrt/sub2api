@@ -108,9 +108,13 @@ func (r *Remote) findNewAPIKey(ctx context.Context, c Config, keyID, apiKey stri
 			return nil, err
 		}
 		data := object(value["data"])
-		secret, err := r.relayKeySecret(ctx, c, keyID)
-		if err != nil {
-			return nil, err
+		// Legacy panels return an unmasked Key with the metadata itself.
+		secret := stringValue(data["key"])
+		if !sameRelayKey(secret, apiKey) {
+			secret, err = r.relayKeySecret(ctx, c, keyID)
+			if err != nil {
+				return nil, err
+			}
 		}
 		if stringValue(data["id"]) != keyID || !sameRelayKey(secret, apiKey) {
 			return nil, safeError("关联的上游 Key 与当前调用 Key 不一致，请重新绑定")
@@ -128,6 +132,9 @@ func (r *Remote) findNewAPIKey(ctx context.Context, c Config, keyID, apiKey stri
 			key := &keys.Items[i]
 			if !maskedRelayKeyMatches(key.maskedKey, apiKey) {
 				continue
+			}
+			if sameRelayKey(key.maskedKey, apiKey) {
+				return key, nil
 			}
 			secret, err := r.relayKeySecret(ctx, c, key.ID)
 			if err != nil {

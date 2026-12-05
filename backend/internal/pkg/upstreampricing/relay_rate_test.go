@@ -45,3 +45,30 @@ func TestFindNewAPIKeyVerifiesMaskedCandidatesAndPreservesKeyGroup(t *testing.T)
 		})
 	}
 }
+
+func TestFindNewAPIKeyMatchesFullLegacyMetadataWithoutReveal(t *testing.T) {
+	for _, knownID := range []string{"", "2"} {
+		t.Run(knownID, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				require.Equal(t, "Bearer synthetic-panel", r.Header.Get("Authorization"))
+				var data any
+				switch r.URL.Path {
+				case "/api/token/":
+					data = map[string]any{"items": []any{map[string]any{"id": 1, "key": "synthetic-wrong-key", "group": "wrong"}, map[string]any{"id": 2, "key": "synthetic-correct-key", "group": "key-b"}}, "total": 2}
+				case "/api/token/2":
+					data = map[string]any{"id": 2, "key": "synthetic-correct-key", "group": "key-b"}
+				default:
+					t.Errorf("legacy full metadata must not need reveal: %s", r.URL.Path)
+					w.WriteHeader(http.StatusNotFound)
+					return
+				}
+				_ = json.NewEncoder(w).Encode(map[string]any{"data": data})
+			}))
+			defer server.Close()
+			key, err := NewRemote("").findNewAPIKey(context.Background(), Config{Provider: "newapi", BaseURL: server.URL, Token: "synthetic-panel"}, knownID, "sk-synthetic-correct-key")
+			require.NoError(t, err)
+			require.Equal(t, "2", key.ID)
+			require.Equal(t, "key-b", key.Group)
+		})
+	}
+}

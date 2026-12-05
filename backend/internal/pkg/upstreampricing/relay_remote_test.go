@@ -67,6 +67,36 @@ func TestRelaySecretRequiresFullKey(t *testing.T) {
 		}
 	}
 }
+func TestRelaySecretSupportsLegacyNewAPIDetail(t *testing.T) {
+	for _, key := range []string{"synthetic-full-legacy-key", "synthetic*****key"} {
+		t.Run(key, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				require.Equal(t, "Bearer synthetic-panel", r.Header.Get("Authorization"))
+				switch r.URL.Path {
+				case "/api/token/3/key":
+					require.Equal(t, http.MethodPost, r.Method)
+					w.WriteHeader(http.StatusNotFound)
+				case "/api/token/3":
+					require.Equal(t, http.MethodGet, r.Method)
+					_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"id": 3, "key": key}})
+				default:
+					t.Errorf("unexpected endpoint %s", r.URL.Path)
+					w.WriteHeader(http.StatusNotFound)
+				}
+			}))
+			defer server.Close()
+			result, err := NewRemote("").relayKeySecret(context.Background(), Config{Provider: "newapi", BaseURL: server.URL, Token: "synthetic-panel"}, "3")
+			if key == "synthetic-full-legacy-key" {
+				require.NoError(t, err)
+				require.Equal(t, "sk-"+key, result)
+			} else {
+				require.Error(t, err)
+				require.Empty(t, result)
+			}
+		})
+	}
+}
+
 func TestValidateRelayURLs(t *testing.T) {
 	v := RelayAccount{Name: "primary", Provider: "newapi", BaseURL: "https://example.com/", LowBalance: "5", RechargeURL: "javascript:alert(1)"}
 	require.Error(t, ValidateRelay(&v))

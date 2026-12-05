@@ -120,6 +120,11 @@ func (r *Remote) relayKeySecret(ctx context.Context, c Config, id string) (strin
 		method = http.MethodPost
 	}
 	v, err := r.request(ctx, c, method, path)
+	// Older New API panels expose the full Key in the authenticated detail
+	// response and do not implement the dedicated reveal endpoint yet.
+	if err != nil && c.Provider == "newapi" {
+		v, err = r.get(ctx, c, "/api/token/"+id)
+	}
 	if err != nil {
 		return "", safeError("无法读取完整 Key，请检查面板令牌权限或站点限制；也可手动创建账号后绑定")
 	}
