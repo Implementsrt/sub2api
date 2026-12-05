@@ -97,6 +97,8 @@ func TestRelayKeyRatesRunPeriodicallyWithoutMixingSiblingKeys(t *testing.T) {
 	require.InDelta(t, 0.8, *repo.accounts[8].RateMultiplier, 1e-9)
 	failed := decodeUpstreamBillingProbeSnapshot(repo.accounts[7].Extra)
 	require.Equal(t, UpstreamBillingProbeStatusFailed, failed.Status)
+	require.Contains(t, failed.LastError, "HTTP 503")
+	require.NotContains(t, failed.LastError, "synthetic-panel")
 	require.Equal(t, lastSuccess, failed.ReceivedAt)
 	require.NoError(t, mock.ExpectationsWereMet())
 }

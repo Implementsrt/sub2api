@@ -14,6 +14,8 @@ type RelayKey struct {
 	Group     string `json:"group"`
 	GroupID   string `json:"group_id"`
 	Status    string `json:"status"`
+	KeyHint   string `json:"key_hint,omitempty"`
+	KeyFormat string `json:"key_format"`
 	maskedKey string
 }
 type RelayKeys struct {
@@ -81,9 +83,34 @@ func (r *Remote) relayKeys(ctx context.Context, c Config, page int) (*RelayKeys,
 		if nested, ok := raw["group"].(map[string]any); ok {
 			group = stringValue(nested["name"])
 		}
-		result.Items = append(result.Items, RelayKey{ID: id, Name: cleanRelayText(stringValue(raw["name"])), Group: cleanRelayText(group), GroupID: groupID, Status: cleanRelayText(stringValue(raw["status"])), maskedKey: stringValue(raw["key"])})
+		key := stringValue(raw["key"])
+		hint, format := relayKeyHint(key)
+		result.Items = append(result.Items, RelayKey{ID: id, Name: cleanRelayText(stringValue(raw["name"])), Group: cleanRelayText(group), GroupID: groupID, Status: cleanRelayText(stringValue(raw["status"])), KeyHint: hint, KeyFormat: format, maskedKey: key})
 	}
 	return result, nil
+}
+
+// Only expose already-masked, short hints. Complete secrets remain server-side.
+func relayKeyHint(key string) (string, string) {
+	if key == "" {
+		return "", "missing"
+	}
+	if !strings.ContainsAny(key, "*…") && !strings.Contains(key, "...") {
+		return "", "full"
+	}
+	visible := 0
+	for _, ch := range key {
+		if ch != '*' && ch != '…' && ch != '.' {
+			visible++
+		}
+		if ch < 33 || ch == 127 {
+			return "", "masked"
+		}
+	}
+	if len(key) > 128 || visible > 20 {
+		return "", "masked"
+	}
+	return key, "masked"
 }
 func cleanRelayText(v string) string {
 	v = strings.Map(func(r rune) rune {
@@ -120,6 +147,7 @@ func (r *Remote) relayKeySecret(ctx context.Context, c Config, id string) (strin
 		method = http.MethodPost
 	}
 	v, err := r.request(ctx, c, method, path)
+	revealErr := err
 	// Older New API panels expose the full Key in the authenticated detail
 	// response and do not implement the dedicated reveal endpoint yet.
 	if err != nil && c.Provider == "newapi" {
@@ -130,6 +158,10 @@ func (r *Remote) relayKeySecret(ctx context.Context, c Config, id string) (strin
 	}
 	key := stringValue(object(v["data"])["key"])
 	if len(key) < 8 || len(key) > 16384 || strings.ContainsAny(key, "*… \r\n\t") || strings.Contains(key, "...") {
+		if revealErr != nil {
+			message, _ := PublicMessage(revealErr)
+			return "", safeError("无法读取完整 Key：" + message + "；详情未返回完整 Key，请检查面板 Key 读取权限或站点版本")
+		}
 		return "", safeError("站点未返回完整 Key，不能将脱敏值导入为账号")
 	}
 	if c.Provider == "newapi" && !strings.HasPrefix(key, "sk-") {

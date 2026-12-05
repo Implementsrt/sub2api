@@ -36,6 +36,22 @@ func TestRelayKeysNeverReturnSecretsInList(t *testing.T) {
 		})
 	}
 }
+func TestRelayKeyHintsExposeOnlyMaskedValues(t *testing.T) {
+	for _, tc := range []struct{ value, hint, format string }{
+		{"", "", "missing"},
+		{"synthetic-private-call-key", "", "full"},
+		{"sk-abcd********wxyz", "sk-abcd********wxyz", "masked"},
+		{"abcd…wxyz", "abcd…wxyz", "masked"},
+		{"abcd...wxyz", "abcd...wxyz", "masked"},
+		{"too-many-visible-characters*should-not-be-shown", "", "masked"},
+		{"abcd***\nwxyz", "", "masked"},
+	} {
+		hint, format := relayKeyHint(tc.value)
+		require.Equal(t, tc.hint, hint)
+		require.Equal(t, tc.format, format)
+	}
+}
+
 func TestRelaySecretRequiresFullKey(t *testing.T) {
 	for _, provider := range []string{"newapi", "sub2api"} {
 		for _, key := range []string{"synthetic-full-key", "sk-***masked", ""} {
@@ -92,6 +108,8 @@ func TestRelaySecretSupportsLegacyNewAPIDetail(t *testing.T) {
 			} else {
 				require.Error(t, err)
 				require.Empty(t, result)
+				require.Contains(t, err.Error(), "HTTP 404")
+				require.Contains(t, err.Error(), "详情未返回完整 Key")
 			}
 		})
 	}

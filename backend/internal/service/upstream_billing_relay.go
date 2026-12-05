@@ -18,7 +18,8 @@ func (s *UpstreamBillingProbeService) fetchRelayBilling(ctx context.Context, acc
 	defer cancel()
 	group, guard, err := s.relayPricing.NewAPIKeyRate(ctx, account.ID, account.GetCredential("api_key"))
 	if err != nil {
-		return upstreamBillingReply{relayGuard: guard}, true, errors.New("relay_rate_sync_failed")
+		message, _ := upstreampricing.PublicMessage(err)
+		return upstreamBillingReply{relayGuard: guard}, true, errors.New("relay_rate_sync_failed: " + message)
 	}
 	if group == nil {
 		return upstreamBillingReply{}, false, nil
