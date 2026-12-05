@@ -33,73 +33,80 @@ func (relayImportCipher) Decrypt(v string) (string, error) { return v, nil }
 
 func TestRelayImportKeepsMultiplierOnKeyAccount(t *testing.T) {
 	gin.SetMode(gin.TestMode)
-	for _, rate := range []string{"0", "0.25", "null", "-1"} {
-		t.Run(rate, func(t *testing.T) {
-			db, mock, err := sqlmock.New()
-			require.NoError(t, err)
-			defer db.Close()
-			remoteCalls := 0
-			remote := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				remoteCalls++
-				require.Equal(t, "/api/token/13/key", r.URL.Path)
-				require.Equal(t, "Bearer synthetic-panel", r.Header.Get("Authorization"))
-				_, _ = w.Write([]byte(`{"data":{"key":"synthetic-call-key"}}`))
-			}))
-			defer remote.Close()
-			manager := upstreampricing.NewManager(&upstreampricing.Store{DB: db}, upstreampricing.NewRemote(""), relayImportCipher{})
-			defer manager.Stop()
-			pricing := NewUpstreamPricingHandler(&service.UpstreamPricingService{Manager: manager})
-			svc := &relayImportAccountService{}
-			h := &AccountHandler{adminService: svc}
-			if rate != "-1" {
-				mock.ExpectBegin()
-				mock.ExpectExec("SELECT pg_advisory_xact_lock").WillReturnResult(sqlmock.NewResult(0, 1))
-				mock.ExpectQuery("SELECT b.account_id").WillReturnRows(sqlmock.NewRows([]string{"account_id"}))
-				mock.ExpectQuery("SELECT id,name,provider").WithArgs(int64(1)).WillReturnRows(sqlmock.NewRows([]string{"id", "name", "provider", "base_url", "user_id", "credential", "recharge_url", "pinned", "sort_order", "low_balance", "revision", "wallet_balance", "wallet_checked_at", "wallet_attempt_at", "wallet_error", "next_wallet_at", "wallet_force"}).AddRow(1, "login", "newapi", remote.URL, "42", "synthetic-panel", "", true, 0, "5", 1, nil, nil, nil, "", time.Now(), false))
-				mock.ExpectBegin()
-				mock.ExpectQuery("SELECT id FROM fork_relay_accounts").WithArgs(int64(1)).WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(1))
-				mock.ExpectExec("SELECT pg_advisory_xact_lock").WithArgs(int64(-9)).WillReturnResult(sqlmock.NewResult(0, 1))
-				mock.ExpectQuery("SELECT type, platform, credentials FROM accounts").WithArgs(int64(9)).WillReturnRows(sqlmock.NewRows([]string{"type", "platform", "credentials"}).AddRow("apikey", "openai", []byte(`{"api_key":"sk-synthetic-call-key","base_url":"https://inference.example.com"}`)))
-				mock.ExpectExec("INSERT INTO fork_relay_bindings").WithArgs(int64(9), int64(1), "13").WillReturnResult(sqlmock.NewResult(0, 1))
-				mock.ExpectExec("INSERT INTO fork_upstream_pricing_sources").WillReturnResult(sqlmock.NewResult(0, 1))
-				mock.ExpectExec("UPDATE fork_relay_accounts SET next_wallet_at").WithArgs(int64(1)).WillReturnResult(sqlmock.NewResult(0, 1))
-				mock.ExpectCommit()
-				mock.ExpectCommit()
-			}
-			body := `{"name":"Key C","platform":"openai","base_url":"https://inference.example.com","concurrency":3,"group_ids":[],"rate_multiplier":` + rate + `}`
-			w := httptest.NewRecorder()
-			c, _ := gin.CreateTestContext(w)
-			c.Params = gin.Params{{Key: "relayId", Value: "1"}, {Key: "keyId", Value: "13"}}
-			c.Request = httptest.NewRequest(http.MethodPost, "/", strings.NewReader(body))
-			c.Request.Header.Set("Content-Type", "application/json")
-			h.ImportRelayKey(pricing)(c)
-			if rate == "-1" {
-				require.Equal(t, 400, w.Code)
-				require.Nil(t, svc.input)
-				require.Zero(t, remoteCalls)
-			} else {
-				require.Equal(t, 200, w.Code, w.Body.String())
-				require.NotNil(t, svc.input)
-				if rate == "null" {
-					require.Nil(t, svc.input.RateMultiplier)
-				} else {
-					var expected float64
-					require.NoError(t, json.Unmarshal([]byte(rate), &expected))
-					require.NotNil(t, svc.input.RateMultiplier)
-					require.Equal(t, expected, *svc.input.RateMultiplier)
+	for _, platform := range []string{"openai", "anthropic", "claude"} {
+		canonicalPlatform := platform
+		if platform == "claude" {
+			canonicalPlatform = "anthropic"
+		}
+		for _, rate := range []string{"0", "0.25", "null", "-1"} {
+			t.Run(platform+"/"+rate, func(t *testing.T) {
+				db, mock, err := sqlmock.New()
+				require.NoError(t, err)
+				defer db.Close()
+				remoteCalls := 0
+				remote := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					remoteCalls++
+					require.Equal(t, "/api/token/13/key", r.URL.Path)
+					require.Equal(t, "Bearer synthetic-panel", r.Header.Get("Authorization"))
+					_, _ = w.Write([]byte(`{"data":{"key":"synthetic-call-key"}}`))
+				}))
+				defer remote.Close()
+				manager := upstreampricing.NewManager(&upstreampricing.Store{DB: db}, upstreampricing.NewRemote(""), relayImportCipher{})
+				defer manager.Stop()
+				pricing := NewUpstreamPricingHandler(&service.UpstreamPricingService{Manager: manager})
+				svc := &relayImportAccountService{}
+				h := &AccountHandler{adminService: svc}
+				if rate != "-1" {
+					mock.ExpectBegin()
+					mock.ExpectExec("SELECT pg_advisory_xact_lock").WillReturnResult(sqlmock.NewResult(0, 1))
+					mock.ExpectQuery("SELECT b.account_id").WillReturnRows(sqlmock.NewRows([]string{"account_id"}))
+					mock.ExpectQuery("SELECT id,name,provider").WithArgs(int64(1)).WillReturnRows(sqlmock.NewRows([]string{"id", "name", "provider", "base_url", "user_id", "credential", "recharge_url", "pinned", "sort_order", "low_balance", "revision", "wallet_balance", "wallet_checked_at", "wallet_attempt_at", "wallet_error", "next_wallet_at", "wallet_force"}).AddRow(1, "login", "newapi", remote.URL, "42", "synthetic-panel", "", true, 0, "5", 1, nil, nil, nil, "", time.Now(), false))
+					mock.ExpectBegin()
+					mock.ExpectQuery("SELECT id FROM fork_relay_accounts").WithArgs(int64(1)).WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(1))
+					mock.ExpectExec("SELECT pg_advisory_xact_lock").WithArgs(int64(-9)).WillReturnResult(sqlmock.NewResult(0, 1))
+					mock.ExpectQuery("SELECT type, platform, credentials FROM accounts").WithArgs(int64(9)).WillReturnRows(sqlmock.NewRows([]string{"type", "platform", "credentials"}).AddRow("apikey", canonicalPlatform, []byte(`{"api_key":"sk-synthetic-call-key","base_url":"https://inference.example.com"}`)))
+					mock.ExpectExec("INSERT INTO fork_relay_bindings").WithArgs(int64(9), int64(1), "13").WillReturnResult(sqlmock.NewResult(0, 1))
+					mock.ExpectExec("INSERT INTO fork_upstream_pricing_sources").WillReturnResult(sqlmock.NewResult(0, 1))
+					mock.ExpectExec("UPDATE fork_relay_accounts SET next_wallet_at").WithArgs(int64(1)).WillReturnResult(sqlmock.NewResult(0, 1))
+					mock.ExpectCommit()
+					mock.ExpectCommit()
 				}
-				require.Equal(t, "apikey", svc.input.Type)
-				require.Equal(t, "sk-synthetic-call-key", svc.input.Credentials["api_key"])
-				require.Equal(t, "https://inference.example.com", svc.input.Credentials["base_url"])
-				require.True(t, svc.input.SkipDefaultGroupBind)
-				require.NotNil(t, svc.input.ProbeEnabled)
-				require.True(t, *svc.input.ProbeEnabled)
-				require.NotNil(t, svc.input.RateSyncEnabled)
-				require.True(t, *svc.input.RateSyncEnabled)
-				require.NotContains(t, w.Body.String(), "synthetic-")
-				require.Equal(t, 1, remoteCalls)
-			}
-			require.NoError(t, mock.ExpectationsWereMet())
-		})
+				body := `{"name":"Key C","platform":"` + platform + `","base_url":"https://inference.example.com","concurrency":3,"group_ids":[],"rate_multiplier":` + rate + `}`
+				w := httptest.NewRecorder()
+				c, _ := gin.CreateTestContext(w)
+				c.Params = gin.Params{{Key: "relayId", Value: "1"}, {Key: "keyId", Value: "13"}}
+				c.Request = httptest.NewRequest(http.MethodPost, "/", strings.NewReader(body))
+				c.Request.Header.Set("Content-Type", "application/json")
+				h.ImportRelayKey(pricing)(c)
+				if rate == "-1" {
+					require.Equal(t, 400, w.Code)
+					require.Nil(t, svc.input)
+					require.Zero(t, remoteCalls)
+				} else {
+					require.Equal(t, 200, w.Code, w.Body.String())
+					require.NotNil(t, svc.input)
+					if rate == "null" {
+						require.Nil(t, svc.input.RateMultiplier)
+					} else {
+						var expected float64
+						require.NoError(t, json.Unmarshal([]byte(rate), &expected))
+						require.NotNil(t, svc.input.RateMultiplier)
+						require.Equal(t, expected, *svc.input.RateMultiplier)
+					}
+					require.Equal(t, "apikey", svc.input.Type)
+					require.Equal(t, canonicalPlatform, svc.input.Platform)
+					require.Equal(t, "sk-synthetic-call-key", svc.input.Credentials["api_key"])
+					require.Equal(t, "https://inference.example.com", svc.input.Credentials["base_url"])
+					require.True(t, svc.input.SkipDefaultGroupBind)
+					require.NotNil(t, svc.input.ProbeEnabled)
+					require.True(t, *svc.input.ProbeEnabled)
+					require.NotNil(t, svc.input.RateSyncEnabled)
+					require.True(t, *svc.input.RateSyncEnabled)
+					require.NotContains(t, w.Body.String(), "synthetic-")
+					require.Equal(t, 1, remoteCalls)
+				}
+				require.NoError(t, mock.ExpectationsWereMet())
+			})
+		}
 	}
 }

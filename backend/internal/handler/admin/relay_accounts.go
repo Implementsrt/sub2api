@@ -206,7 +206,11 @@ func (h *AccountHandler) ImportRelayKey(pricing *UpstreamPricingHandler) gin.Han
 			response.BadRequest(c, "请填写有效的本地账号名称")
 			return
 		}
-		if body.Platform != "openai" && body.Platform != "claude" && body.Platform != "gemini" {
+		// Use the same canonical platform name as normal account/group management.
+		if body.Platform == "claude" {
+			body.Platform = service.PlatformAnthropic
+		}
+		if body.Platform != "openai" && body.Platform != service.PlatformAnthropic && body.Platform != "gemini" {
 			response.BadRequest(c, "请选择 OpenAI、Claude 或 Gemini 平台")
 			return
 		}

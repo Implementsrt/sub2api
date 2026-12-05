@@ -7,10 +7,10 @@ import AccountUpstreamPricing from './AccountUpstreamPricing.vue'
 import { useLinkedAccountEditor } from './accountEditor'
 import type { RelayAccount } from './api'
 
-const api = vi.hoisted(() => ({ list: vi.fn(), keys: vi.fn(), importKey: vi.fn(), bind: vi.fn(), unbind: vi.fn(), save: vi.fn(), getById: vi.fn() }))
+const api = vi.hoisted(() => ({ list: vi.fn(), keys: vi.fn(), importKey: vi.fn(), bind: vi.fn(), unbind: vi.fn(), save: vi.fn(), getById: vi.fn(), getGroups: vi.fn() }))
 vi.mock('./api', async importOriginal => ({ ...await importOriginal<typeof import('./api')>(), relayAPI: api }))
 vi.mock('@/api/admin/accounts', async importOriginal => ({ ...await importOriginal<typeof import('@/api/admin/accounts')>(), getById: api.getById, list: vi.fn().mockResolvedValue({ items: [] }) }))
-vi.mock('@/api/admin/groups', async importOriginal => ({ ...await importOriginal<typeof import('@/api/admin/groups')>(), getAll: vi.fn().mockResolvedValue([]) }))
+vi.mock('@/api/admin/groups', async importOriginal => ({ ...await importOriginal<typeof import('@/api/admin/groups')>(), getAll: api.getGroups }))
 
 const relay: RelayAccount = {
   id: 1, name: '测试站登录', provider: 'newapi', base_url: 'https://relay.example.com', user_id: '42',
@@ -30,6 +30,7 @@ beforeEach(() => {
   api.keys.mockResolvedValue({ items: [{ id: '13', name: 'Key C', group: 'discount', group_id: '', status: 'active' }], total: 1, page: 1 })
   api.importKey.mockResolvedValue({ account_id: 9, existing: false })
   api.bind.mockResolvedValue(undefined); api.unbind.mockResolvedValue(undefined)
+  api.getGroups.mockResolvedValue([])
 })
 
 describe('station logins and per-Key account settings', () => {
@@ -47,6 +48,22 @@ describe('station logins and per-Key account settings', () => {
     expect(router.currentRoute.value.path).toBe('/admin/accounts')
     expect(router.currentRoute.value.query.edit_account).toBe('9')
     expect(api.save).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it('imports Claude Keys into the platform used by existing Claude groups', async () => {
+    api.getGroups.mockResolvedValue([{ id: 27, name: 'Claude 本地组', platform: 'anthropic' }, { id: 28, name: 'OpenAI 本地组', platform: 'openai' }])
+    const router = await routerAt('/admin/relay-accounts')
+    const wrapper = mount(RelayAccountsView, { global: { plugins: [router], stubs: { AppLayout: { template: '<div><slot /></div>' } } } })
+    await flushPromises()
+    await button(wrapper, '读取 Key').trigger('click'); await flushPromises()
+    await button(wrapper, '添加为账号').trigger('click'); await flushPromises()
+    await wrapper.findAll('select').find(select => select.find('option[value="anthropic"]').exists())!.setValue('anthropic')
+    const groups = wrapper.get('select[multiple]')
+    expect(groups.text()).toContain('Claude 本地组'); expect(groups.text()).not.toContain('OpenAI 本地组')
+    await groups.setValue(['27'])
+    await wrapper.get('form').trigger('submit'); await flushPromises()
+    expect(api.importKey).toHaveBeenCalledWith(1, '13', expect.objectContaining({ platform: 'anthropic', group_ids: [27] }))
     wrapper.unmount()
   })
 
