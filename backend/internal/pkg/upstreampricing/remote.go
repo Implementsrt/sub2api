@@ -28,6 +28,7 @@ func NewRemote(proxyURL string) *Remote {
 }
 
 func ValidateConfig(c *Config) error {
+	c.Token = normalizePanelToken(c.Token)
 	if c.Provider != "newapi" && c.Provider != "sub2api" {
 		return safeError("请选择 New API 或 Sub2API 定价来源")
 	}
@@ -83,10 +84,11 @@ func (r *Remote) request(ctx context.Context, c Config, method, path string) (ma
 	if err != nil {
 		return nil, safeError("无法构造定价查询")
 	}
-	if c.Token == "" {
+	token := normalizePanelToken(c.Token)
+	if token == "" {
 		return nil, safeError("需要面板读取凭证；模型调用 Key 不一定具有读取权限")
 	}
-	req.Header.Set("Authorization", "Bearer "+c.Token)
+	req.Header.Set("Authorization", "Bearer "+token)
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("User-Agent", "Sub2API-Fork-Pricing/1")
 	if c.Provider == "sub2api" {

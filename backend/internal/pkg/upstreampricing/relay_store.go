@@ -52,6 +52,7 @@ func ValidateRelay(v *RelayAccount) error {
 		return err
 	}
 	v.BaseURL = c.BaseURL
+	v.Token = c.Token
 	v.RechargeURL = strings.TrimSpace(v.RechargeURL)
 	if v.RechargeURL != "" {
 		u, err := url.Parse(v.RechargeURL)

@@ -124,3 +124,34 @@ func TestValidateRelayURLs(t *testing.T) {
 	v.BaseURL = "https://username:password@example.com"
 	require.Error(t, ValidateRelay(&v))
 }
+
+func TestPanelCredentialsAcceptBearerPrefix(t *testing.T) {
+	for _, provider := range []string{"newapi", "sub2api"} {
+		for _, tc := range []struct{ name, input, want string }{
+			{"bare", "synthetic-panel", "synthetic-panel"},
+			{"surrounding_spaces", "  synthetic-panel \t", "synthetic-panel"},
+			{"header_value", "Bearer synthetic-panel", "synthetic-panel"},
+			{"case_and_spaces", " \t bEaReR   synthetic-panel \t", "synthetic-panel"},
+			{"tab_separator", "bearer\tsynthetic-panel", "synthetic-panel"},
+			{"token_starting_with_bearer", "Bearer-synthetic-panel", "Bearer-synthetic-panel"},
+		} {
+			t.Run(provider+"/"+tc.name, func(t *testing.T) {
+				server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					require.Equal(t, "Bearer "+tc.want, r.Header.Get("Authorization"))
+					_, _ = w.Write([]byte(`{"data":{"items":[],"total":0}}`))
+				}))
+				defer server.Close()
+				config := Config{Provider: provider, BaseURL: server.URL, Token: tc.input}
+				require.NoError(t, ValidateConfig(&config))
+				require.Equal(t, tc.want, config.Token)
+				relay := RelayAccount{Name: "primary", Provider: provider, BaseURL: server.URL, Token: tc.input, LowBalance: "5"}
+				require.NoError(t, ValidateRelay(&relay))
+				require.Equal(t, tc.want, relay.Token, "save only the normalized credential")
+				// Existing stored credentials also pass through the request adapter.
+				config.Token = tc.input
+				_, err := NewRemote("").relayKeys(context.Background(), config, 1)
+				require.NoError(t, err)
+			})
+		}
+	}
+}
