@@ -108,15 +108,23 @@ case "$action" in
     python3 "$linux_source/deploy/fork-local/wsl_release.py" build "$runtime_root" "$linux_source" "$version" "$source_commit"
     if [[ "$action" == start ]]; then
       python3 "$linux_source/deploy/fork-local/wsl_release.py" activate "$runtime_root" "$linux_source"
+      python3 "$linux_source/deploy/fork-local/wsl_boot.py" enable "$runtime_root" "$linux_source"
       compose ps
     fi
     ;;
   sync) printf 'Source synchronized. Use build to prepare a pending image.\n' ;;
-  stop) compose stop ;;
-  resume) compose up --no-build --detach --wait --wait-timeout 300 ;;
+  stop)
+    python3 "$linux_source/deploy/fork-local/wsl_boot.py" disable "$runtime_root" "$linux_source"
+    compose stop
+    ;;
+  resume)
+    python3 "$linux_source/deploy/fork-local/wsl_boot.py" resume "$runtime_root" "$linux_source"
+    python3 "$linux_source/deploy/fork-local/wsl_boot.py" enable "$runtime_root" "$linux_source"
+    ;;
   restart)
     python3 "$linux_source/deploy/fork-local/wsl_titles.py" "$runtime_root/desktop-titles.compose.json"
     python3 "$linux_source/deploy/fork-local/wsl_release.py" activate "$runtime_root" "$linux_source"
+    python3 "$linux_source/deploy/fork-local/wsl_boot.py" enable "$runtime_root" "$linux_source"
     ;;
   status)
     compose ps

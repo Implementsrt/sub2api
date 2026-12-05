@@ -60,18 +60,32 @@ def title_override(profile=None, roaming=None, local=None):
     return {"services": {"sub2api": {"volumes": volumes, "environment": environment, "tmpfs": temporary_filesystems}}}
 
 
-def main():
-    output = Path(sys.argv[1])
-    data = title_override(*(windows_path(os.environ.get(key, "")) for key in [
-        "SUB2API_WINDOWS_PROFILE", "SUB2API_WINDOWS_APPDATA", "SUB2API_WINDOWS_LOCALAPPDATA",
-    ]))
+def write_private_json(output, data):
     temporary = output.with_suffix(".tmp")
-    with temporary.open("w", encoding="utf-8") as file:
+    with os.fdopen(os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as file:
         json.dump(data, file)
     os.chmod(temporary, 0o600)
     os.replace(temporary, output)
+
+
+def refresh_override(output):
+    output = Path(output)
+    keys = ["SUB2API_WINDOWS_PROFILE", "SUB2API_WINDOWS_APPDATA", "SUB2API_WINDOWS_LOCALAPPDATA"]
+    sources_file = output.with_name("desktop-titles.sources.json")
+    values = {key: os.environ.get(key, "") for key in keys}
+    if any(values.values()):
+        # Persist paths only: systemd does not inherit the Windows launcher's
+        # environment. Re-discover optional WAL/SHM files on every resume.
+        write_private_json(sources_file, values)
+    elif sources_file.exists():
+        saved = json.loads(sources_file.read_text(encoding="utf-8"))
+        values = {key: saved.get(key, "") for key in keys}
+        if not all(isinstance(value, str) for value in values.values()):
+            raise ValueError("Invalid desktop title source paths")
+    data = title_override(*(windows_path(values[key]) for key in keys))
+    write_private_json(output, data)
     print(f"Local title stores: {len(data['services']['sub2api']['volumes'])} read-only mounts configured.")
 
 
 if __name__ == "__main__":
-    main()
+    refresh_override(sys.argv[1])

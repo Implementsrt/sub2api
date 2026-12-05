@@ -57,6 +57,8 @@ WSL 内使用固定的独立部署目录：
 
 此工作流使用 deploy/docker-compose.wsl.yml，与已有开发编排分开。Docker 数据存放在 WSL，停止或重新构建服务会保留数据。start 成功后，Windows 脚本会保持一个隐藏的 WSL 会话，避免关闭终端后 WSL 因空闲退出。stop 会停止本项目并关闭该保持会话。WSL/Docker 停止期间服务不可访问；该脚本不会设置 Windows 开机自动启动。
 
+使用启用 systemd 的 WSL root 用户运行 `start`、`resume` 或 `restart` 成功后，会安装并启用 `sub2api-wsl-resume.service`。每次 WSL 内 Docker 启动后，该服务先扫描当前存在的本地标题文件、重新生成只读挂载，再恢复已安装镜像；不会构建或启用待更新版本。Windows 用户目录路径保存在 WSL 私有 `desktop-titles.sources.json`，不保存客户端凭证。客户端退出时可能删除 SQLite WAL/SHM 文件，因此不能仅依赖 Docker 对旧容器的 `unless-stopped` 重启策略。恢复服务与构建/升级共用独占锁，启动失败会重试。`stop` 会记录停用状态，后续 WSL 启动不会主动恢复已明确停止的部署。可用 `systemctl status sub2api-wsl-resume.service` 查看恢复状态。
+
 ## Windows 本地会话名称
 
 构建时生成 WSL 私有 `desktop-titles.compose.json`。只读挂载当前 Windows 用户的 Codex 索引/SQLite 及存在的 WAL/SHM 文件、Antigravity `conversation_summaries.db` 及存在的 WAL/SHM 文件、Claude `projects` 与 Desktop 的 `claude-code-sessions` 目录。支持独立安装和 Microsoft Store 的 Claude。不会挂载整个用户目录、浏览器存储、客户端凭证或配置。容器解析名称时仍仅向当前管理员自己的使用记录提供本地标题。
