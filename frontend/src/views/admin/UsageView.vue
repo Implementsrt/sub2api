@@ -138,7 +138,7 @@
           >
             <template #cell-created_at="{ value }"><UsageTimeCell :value="value" /></template>
             <template #cell-session_name="{ row }">
-              <SessionNameCell :row="row" />
+              <SessionNameCell :row="row" @search="filters.session_search = $event; applyFilters()" />
             </template>
             <template #cell-cache_hit_rate="{ row }"><CacheHitRateCell :row="row" /></template>
             <template #cell-latency="{ row }"><TimingComparisonCell :row="row" /></template>
@@ -455,6 +455,7 @@ const loadModelStats = async (source: ModelDistributionSource, force = false) =>
     const baseParams = {
       start_date: filters.value.start_date || startDate.value,
       end_date: filters.value.end_date || endDate.value,
+      session_search: filters.value.session_search,
       user_id: filters.value.user_id,
       model: filters.value.model,
       api_key_id: filters.value.api_key_id,
@@ -506,6 +507,7 @@ const loadChartData = async () => {
       start_date: filters.value.start_date || startDate.value,
       end_date: filters.value.end_date || endDate.value,
       granularity: granularity.value,
+      session_search: filters.value.session_search,
       user_id: filters.value.user_id,
       model: filters.value.model,
       api_key_id: filters.value.api_key_id,

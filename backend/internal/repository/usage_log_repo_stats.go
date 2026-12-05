@@ -770,6 +770,7 @@ func (r *usageLogRepository) GetStatsWithFilters(ctx context.Context, filters Us
 		args = append(args, *filters.EndTime)
 	}
 
+	conditions, args = appendSessionSearch(ctx, conditions, args, "")
 	query := fmt.Sprintf(`
 		WITH scoped AS (
 			SELECT
@@ -944,6 +945,7 @@ func (r *usageLogRepository) getEndpointStatsByColumnWithFilters(ctx context.Con
 		args = append(args, int16(*billingType))
 	}
 	query, args = appendUsageLogBillingModeQueryFilter(query, args, billingMode, "")
+	query, args = appendSessionSearchQuery(ctx, query, args, "")
 	query += " GROUP BY endpoint ORDER BY requests DESC"
 
 	rows, err := r.sql.QueryContext(ctx, query, args...)

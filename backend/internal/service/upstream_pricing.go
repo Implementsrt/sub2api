@@ -14,7 +14,7 @@ type UpstreamPricingService struct{ *upstreampricing.Manager }
 
 type NewAPIGroupRate = upstreampricing.Group
 
-func NewUpstreamPricingService(db *sql.DB, cfg *config.Config, legacy SecretEncryptor, repo UsageLogRepository) (*UpstreamPricingService, error) {
+func NewUpstreamPricingService(db *sql.DB, cfg *config.Config, legacy SecretEncryptor, repo UsageLogRepository, upstream HTTPUpstream) (*UpstreamPricingService, error) {
 	credentials, err := upstreampricing.NewCredentialCipher(cfg.JWT.Secret, legacy)
 	if err != nil {
 		return nil, err
@@ -24,6 +24,9 @@ func NewUpstreamPricingService(db *sql.DB, cfg *config.Config, legacy SecretEncr
 		SetUpstreamPricing(*upstreampricing.Manager)
 	}); ok {
 		extension.SetUpstreamPricing(m)
+	}
+	if extension, ok := upstream.(interface{ SetRelayUsageObserver(func(int64)) }); ok {
+		extension.SetRelayUsageObserver(m.MarkRelayCall)
 	}
 	m.Start()
 	return &UpstreamPricingService{Manager: m}, nil

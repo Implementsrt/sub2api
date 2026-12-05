@@ -23,6 +23,8 @@ type Cipher interface {
 }
 
 type Source struct {
+	RelayAccountID     int64      `json:"relay_account_id,omitempty"`
+	RelayNeedsReview   bool       `json:"relay_needs_review,omitempty"`
 	AccountID          int64      `json:"account_id"`
 	Revision           int64      `json:"revision"`
 	Config             Config     `json:"config"`
@@ -120,7 +122,7 @@ func (s *Store) Source(ctx context.Context, id int64) (*Source, error) {
 	err := s.DB.QueryRowContext(ctx, `SELECT revision,config,credential,account_fingerprint,active_version,last_success,last_attempt,last_error,next_sync FROM fork_upstream_pricing_sources WHERE account_id=$1`, id).Scan(&v.Revision, &b, &v.Credential, &v.AccountFingerprint, &v.ActiveVersion, &v.LastSuccess, &v.LastAttempt, &v.LastError, &v.NextSync)
 	if errors.Is(err, sql.ErrNoRows) {
 		v.Config = Config{Provider: "newapi", Automatic: true, IntervalMinutes: 60}
-		return v, nil
+		return s.withRelaySource(ctx, v)
 	}
 	if err != nil {
 		return nil, err
@@ -130,6 +132,24 @@ func (s *Store) Source(ctx context.Context, id int64) (*Source, error) {
 	}
 	v.HasCredential = v.Credential != ""
 	v.Config.Token = ""
+	return s.withRelaySource(ctx, v)
+}
+
+func (s *Store) withRelaySource(ctx context.Context, v *Source) (*Source, error) {
+	relay, err := s.relayForAccount(ctx, v.AccountID)
+	if err != nil {
+		return nil, err
+	}
+	if relay != nil {
+		v.RelayAccountID = relay.ID
+		if v.Config.Provider != relay.Provider || v.Config.BaseURL != relay.BaseURL || v.Config.UserID != relay.UserID {
+			v.RelayNeedsReview = v.ActiveVersion != nil
+			v.Config.Group, v.Config.GroupID, v.Config.ModelPriceGroupID = "", "", ""
+			v.Config.Overrides = nil
+		}
+		v.Config.Provider, v.Config.BaseURL, v.Config.UserID = relay.Provider, relay.BaseURL, relay.UserID
+		v.Credential, v.HasCredential = relay.Credential, relay.HasCredential
+	}
 	return v, nil
 }
 

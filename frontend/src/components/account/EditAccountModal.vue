@@ -7,9 +7,9 @@
   >
     <div v-if="account?.type === 'apikey'" class="mb-5 flex gap-2 border-b border-gray-200 pb-3 dark:border-dark-600">
       <button type="button" class="btn" :class="forkPricingTab ? 'btn-secondary' : 'btn-primary'" @click="forkPricingTab = false">{{ upstreamPricingLabels.account }}</button>
-      <button type="button" class="btn" :class="forkPricingTab ? 'btn-primary' : 'btn-secondary'" @click="forkPricingTab = true">{{ upstreamPricingLabels.tab }}</button>
+      <button type="button" class="btn" :class="forkPricingTab ? 'btn-primary' : 'btn-secondary'" @click="forkPricingTab = true">中转站</button>
     </div>
-    <UpstreamPricingPanel v-if="show && account?.type === 'apikey' && forkPricingTab" :key="account.id" :account-id="account.id" :default-base-url="String(account.credentials?.base_url || '')" @changed="emit('upstream-pricing-changed')" />
+    <AccountRelayBinding v-if="show && account?.type === 'apikey' && forkPricingTab" :key="account.id" :account-id="account.id" @changed="emit('upstream-pricing-changed')" />
     <form
       v-if="account"
       v-show="!forkPricingTab"
@@ -3414,7 +3414,7 @@
 import { ref, reactive, computed, watch, nextTick, onBeforeUnmount, onMounted } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useAppStore } from '@/stores/app'
-import UpstreamPricingPanel from '@/extensions/upstreamPricing/UpstreamPricingPanel.vue'
+import AccountRelayBinding from '@/extensions/relayAccounts/AccountRelayBinding.vue'
 import { useUpstreamPricingLabels } from '@/extensions/upstreamPricing'
 
 import { adminAPI } from '@/api/admin'

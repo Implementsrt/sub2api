@@ -75,7 +75,11 @@ func ValidateConfig(c *Config) error {
 }
 
 func (r *Remote) get(ctx context.Context, c Config, path string) (map[string]any, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.BaseURL+path, nil)
+	return r.request(ctx, c, http.MethodGet, path)
+}
+
+func (r *Remote) request(ctx context.Context, c Config, method, path string) (map[string]any, error) {
+	req, err := http.NewRequestWithContext(ctx, method, c.BaseURL+path, nil)
 	if err != nil {
 		return nil, safeError("无法构造定价查询")
 	}

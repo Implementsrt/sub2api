@@ -19,6 +19,12 @@ import { resolveRouteDocumentTitle } from './title'
  */
 const routes: RouteRecordRaw[] = [
   {
+    path: '/admin/relay-accounts',
+    name: 'RelayAccounts',
+    component: () => import('@/extensions/relayAccounts/RelayAccountsView.vue'),
+    meta: { requiresAuth: true, requiresAdmin: true, title: '中转站账号' },
+  },
+  {
     path: '/admin/upstream-prices',
     name: 'UpstreamPriceComparison',
     component: () => import('@/extensions/upstreamPricing/ComparisonView.vue'),

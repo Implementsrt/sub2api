@@ -63,6 +63,8 @@ export interface Catalog {
 export interface Preview { id: string; catalog: Catalog; added: number; changed: number; removed: number }
 export interface PricingState {
   source: {
+    relay_account_id?: number
+    relay_needs_review?: boolean
     account_id: number; revision: number; config: PricingConfig; has_credential: boolean
     active_version: number | null; last_success: string | null; last_attempt: string | null
     last_error: string; next_sync: string | null

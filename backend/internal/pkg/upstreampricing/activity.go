@@ -52,7 +52,7 @@ func (m *Manager) syncActivity(ctx context.Context, id int64, now time.Time) (er
 	if err != nil {
 		return err
 	}
-	if !src.HasCredential || src.ActiveVersion == nil {
+	if !src.HasCredential || src.ActiveVersion == nil || src.RelayNeedsReview {
 		return safeError("请先保存上游定价的面板配置")
 	}
 	fp, err := m.Store.AccountFingerprint(ctx, id)
@@ -81,12 +81,14 @@ func (m *Manager) syncActivity(ctx context.Context, id int64, now time.Time) (er
 	// Reserve time to publish the wallet snapshot even if log pagination times out.
 	var balance *string
 	walletError := ""
-	value, walletErr := m.Remote.wallet(ctx, c)
-	if walletErr == nil {
-		balance = &value
-	} else {
-		message, _ := PublicMessage(walletErr)
-		walletError = "钱包刷新失败：" + message
+	if src.RelayAccountID == 0 && (active || state.WalletCheckedAt == nil || state.Identity != identity) {
+		value, walletErr := m.Remote.wallet(ctx, c)
+		if walletErr == nil {
+			balance = &value
+		} else {
+			message, _ := PublicMessage(walletErr)
+			walletError = "钱包刷新失败：" + message
+		}
 	}
 	var records []TimingRecord
 	var through *time.Time
@@ -117,20 +119,28 @@ func (m *Manager) Activity(ctx context.Context, id int64) (*ActivityState, error
 	if err != nil {
 		return nil, err
 	}
-	if !src.HasCredential || src.ActiveVersion == nil {
-		return &ActivityState{}, nil
+	state := &ActivityState{}
+	if src.HasCredential && src.ActiveVersion != nil && !src.RelayNeedsReview {
+		fp, err := m.Store.AccountFingerprint(ctx, id)
+		if err != nil || fp != src.AccountFingerprint {
+			return nil, ErrConflict
+		}
+		state, err = m.Store.activityState(ctx, id)
+		if err != nil {
+			return nil, err
+		}
+		if state.Identity != activityIdentity(src) {
+			state = &ActivityState{Configured: true, NextAttempt: state.NextAttempt, LastError: state.LastError}
+		}
+		state.Configured = true
 	}
-	fp, err := m.Store.AccountFingerprint(ctx, id)
-	if err != nil || fp != src.AccountFingerprint {
-		return nil, ErrConflict
+	if src.RelayAccountID > 0 {
+		relay, relayErr := m.Store.Relay(ctx, src.RelayAccountID)
+		if relayErr != nil {
+			return nil, relayErr
+		}
+		state.WalletBalance, state.WalletCheckedAt, state.WalletError = relay.WalletBalance, relay.WalletCheckedAt, relay.WalletError
+		state.Configured = true
 	}
-	state, err := m.Store.activityState(ctx, id)
-	if err != nil {
-		return nil, err
-	}
-	if state.Identity != activityIdentity(src) {
-		return &ActivityState{Configured: true, NextAttempt: state.NextAttempt, LastError: state.LastError}, nil
-	}
-	state.Configured = true
 	return state, nil
 }

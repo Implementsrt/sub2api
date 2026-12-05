@@ -224,6 +224,19 @@ describe('user UsageView', () => {
     getAvailable.mockResolvedValue([{ id: 1, name: 'default' }])
   })
 
+  it('applies session search consistently to rows, summary, models and charts', async () => {
+    const wrapper = mountUsageView()
+    await flushPromises()
+    const input = wrapper.get('input[placeholder="搜索会话名称或 ID"]')
+    await input.setValue('Session title')
+    await input.trigger('change')
+    await flushPromises()
+    for (const request of [query, getStats, getDashboardModels, getDashboardSnapshotV2]) {
+      expect(request.mock.lastCall?.[0]).toMatchObject({ session_search: 'Session title' })
+    }
+    wrapper.unmount()
+  })
+
   it('invalidates the summary when the key changes and recovers on refresh', async () => {
     const wrapper = mountUsageView()
     await flushPromises()

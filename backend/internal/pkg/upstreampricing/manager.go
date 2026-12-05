@@ -9,15 +9,16 @@ import (
 )
 
 type Manager struct {
-	Store   *Store
-	Remote  *Remote
-	Cipher  Cipher
-	Imports *BrowserImports
-	ctx     context.Context
-	cancel  context.CancelFunc
-	jobs    chan UsageJob
-	wg      sync.WaitGroup
-	once    sync.Once
+	Store      *Store
+	Remote     *Remote
+	Cipher     Cipher
+	Imports    *BrowserImports
+	ctx        context.Context
+	cancel     context.CancelFunc
+	jobs       chan UsageJob
+	wg         sync.WaitGroup
+	once       sync.Once
+	relayCalls sync.Map
 }
 
 func NewManager(store *Store, remote *Remote, cipher Cipher) *Manager {
@@ -27,10 +28,11 @@ func NewManager(store *Store, remote *Remote, cipher Cipher) *Manager {
 
 func (m *Manager) Start() {
 	m.once.Do(func() {
-		m.wg.Add(3)
+		m.wg.Add(4)
 		go m.jobLoop()
 		go m.syncLoop()
 		go m.activityLoop()
+		go m.relayWalletLoop()
 	})
 }
 func (m *Manager) Stop() { m.cancel(); m.wg.Wait() }
@@ -42,6 +44,11 @@ func (m *Manager) prepare(ctx context.Context, id int64, c Config) (Config, *Sou
 	src, err := m.Store.Source(ctx, id)
 	if err != nil {
 		return c, nil, "", "", err
+	}
+	if src.RelayAccountID > 0 {
+		if c.Provider != src.Config.Provider || c.BaseURL != src.Config.BaseURL || c.UserID != src.Config.UserID || c.Token != "" || c.BrowserImportID != "" {
+			return c, nil, "", "", safeError("该账号已绑定中转站，请在中转站账号管理中修改连接凭证")
+		}
 	}
 	fp, err := m.Store.AccountFingerprint(ctx, id)
 	if err != nil {
@@ -59,7 +66,7 @@ func (m *Manager) prepare(ctx context.Context, id int64, c Config) (Config, *Sou
 		}
 	}
 	if c.Token == "" && src.HasCredential {
-		if c.Provider != src.Config.Provider || c.BaseURL != src.Config.BaseURL || c.UserID != src.Config.UserID || fp != src.AccountFingerprint {
+		if c.Provider != src.Config.Provider || c.BaseURL != src.Config.BaseURL || c.UserID != src.Config.UserID || (src.RelayAccountID == 0 && fp != src.AccountFingerprint) {
 			return c, nil, "", "", safeError("站点或账号身份变化后，请重新填写面板读取凭证")
 		}
 		c.Token, err = m.Cipher.Decrypt(src.Credential)
@@ -120,6 +127,9 @@ func (m *Manager) Sync(ctx context.Context, id int64, trigger string) (int64, er
 	fp, err := m.Store.AccountFingerprint(ctx, id)
 	if err == nil && fp != src.AccountFingerprint {
 		err = safeError("上游账号地址或 Key 已变化，请重新预览并应用定价")
+	}
+	if err == nil && src.RelayNeedsReview {
+		err = safeError("中转站绑定已变化，请选择分组后重新预览并应用定价")
 	}
 	if err == nil {
 		var plain string

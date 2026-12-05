@@ -101,6 +101,10 @@
           </div>
           <div v-else class="grid grid-cols-[repeat(auto-fit,minmax(min(100%,200px),1fr))] items-end gap-4">
             <div class="min-w-0">
+              <label class="input-label">会话名称 / ID</label>
+              <input v-model.trim="filters.session_search" class="input" placeholder="搜索会话名称或 ID" maxlength="512" @change="applyFilters" @keyup.enter="applyFilters" />
+            </div>
+            <div class="min-w-0">
               <label class="input-label">{{ t('usage.apiKeyFilter') }}</label>
               <Select v-model="filters.api_key_id" :options="apiKeyOptions" @change="applyFilters" />
             </div>
@@ -197,7 +201,7 @@
         >
           <template #cell-created_at="{ value }"><UsageTimeCell :value="value" /></template>
           <template #cell-session_name="{ row }">
-            <SessionNameCell :row="row" />
+            <SessionNameCell :row="row" @search="filters.session_search = $event; applyFilters()" />
           </template>
           <template #cell-cache_hit_rate="{ row }"><CacheHitRateCell :row="row" /></template>
           <template #cell-latency="{ row }"><TimingComparisonCell :row="row" :allow-comparison="timingAuthStore.isAdmin" /></template>

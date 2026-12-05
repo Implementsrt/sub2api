@@ -248,6 +248,7 @@
         </div>
       </div>
     </div>
+    <RelayWalletBar v-if="authStore.isAdmin" />
   </header>
 </template>
 
@@ -265,6 +266,7 @@ import { sanitizeUrl } from '@/utils/url'
 import { FeatureFlags, isFeatureFlagEnabled } from '@/utils/featureFlags'
 import { resolveRouteMetaKeys } from '@/router/title'
 import { resolveSiteBillingMode } from '@/utils/siteBillingMode'
+import RelayWalletBar from '@/extensions/relayAccounts/RelayWalletBar.vue'
 
 const router = useRouter()
 const route = useRoute()

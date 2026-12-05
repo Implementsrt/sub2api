@@ -77,6 +77,11 @@
           </div>
         </div>
 
+        <div v-if="mode !== 'errors'" class="min-w-0">
+          <label class="input-label">会话名称 / ID</label>
+          <input v-model.trim="filters.session_search" class="input" placeholder="搜索会话名称、Session ID 或 Thread ID" maxlength="512" @change="emitChange" @keyup.enter="emitChange" />
+        </div>
+
         <!-- Model Filter -->
         <div class="min-w-0">
           <label class="input-label">{{ t('usage.model') }}</label>

@@ -15,7 +15,8 @@ import (
 func TestUpstreamPricingRestrictedAdminDenied(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	h := &UpstreamPricingHandler{}
-	for _, action := range []func(*gin.Context){h.Get, h.Groups, h.Preview, h.Apply, h.Sync, h.Schedule, h.RollbackPreview, h.Comparison, h.StartBrowserImport, h.LocalBrowserImport, h.BrowserImportStatus, h.Activity} {
+	accountHandler := &AccountHandler{}
+	for _, action := range []func(*gin.Context){h.Get, h.Groups, h.Preview, h.Apply, h.Sync, h.Schedule, h.RollbackPreview, h.Comparison, h.StartBrowserImport, h.LocalBrowserImport, h.BrowserImportStatus, h.Activity, h.Relays, h.SaveRelay, h.RelayKeys, h.RevealRelayKey, h.RefreshRelayWallet, h.BindRelay, h.UnbindRelay, h.ArchiveRelay, accountHandler.ImportRelayKey(h)} {
 		w := httptest.NewRecorder()
 		c, _ := gin.CreateTestContext(w)
 		c.Request = httptest.NewRequest(http.MethodPost, "/admin/upstream-pricing/accounts/7", nil)

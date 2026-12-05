@@ -45,7 +45,7 @@ func TestUpstreamActivityIntegration(t *testing.T) {
 	_, err = db.ExecContext(ctx, `CREATE TABLE accounts(id bigint PRIMARY KEY,type text,platform text,credentials jsonb,deleted_at timestamptz);
  CREATE TABLE usage_logs(id bigint PRIMARY KEY,account_id bigint,user_id bigint,api_key_id bigint,request_id text,upstream_request_id text,model text,upstream_model text,created_at timestamptz,duration_ms bigint,first_token_ms bigint);`)
 	require.NoError(t, err)
-	for _, file := range []string{"252_fork_upstream_pricing.sql", "254_fork_upstream_activity.sql"} {
+	for _, file := range []string{"252_fork_upstream_pricing.sql", "254_fork_upstream_activity.sql", "255_fork_relay_accounts.sql"} {
 		body, readErr := os.ReadFile("../../../migrations/" + file)
 		require.NoError(t, readErr)
 		_, err = db.ExecContext(ctx, string(body))
@@ -118,13 +118,13 @@ func TestUpstreamActivityIntegration(t *testing.T) {
 	require.Equal(t, "exact", cached.Status)
 	require.EqualValues(t, 500, *cached.DurationDiff)
 	require.Equal(t, 1, detailCalls, "hover must only read stored evidence")
-	// No local calls since the successful cutoff: skip upstream logs, refresh wallet.
+	// No local calls since the successful cutoff: skip both upstream logs and wallet.
 	require.NoError(t, m.syncActivity(ctx, 1, now.Add(5*time.Minute)))
 	state, err = m.Activity(ctx, 1)
 	require.NoError(t, err)
 	require.Equal(t, now.Unix(), state.LastSuccess.Unix())
 	require.Equal(t, 1, detailCalls)
-	require.Equal(t, 2, walletCalls)
+	require.Equal(t, 1, walletCalls)
 	_, err = db.ExecContext(ctx, `INSERT INTO usage_logs VALUES(2,1,1,1,'local-2','remote-2','m','m',$1,2500,300)`, now.Add(6*time.Minute))
 	require.NoError(t, err)
 	failDetails = true
@@ -143,6 +143,8 @@ func TestUpstreamActivityIntegration(t *testing.T) {
 	var count int
 	require.NoError(t, db.QueryRowContext(ctx, `SELECT count(*) FROM fork_upstream_activity_records`).Scan(&count))
 	require.Equal(t, 2, count, "overlapping retries upsert station records")
+	_, err = db.ExecContext(ctx, `INSERT INTO usage_logs VALUES(3,1,1,1,'local-3','remote-3','m','m',$1,2500,300)`, now.Add(19*time.Minute))
+	require.NoError(t, err)
 	failWallet = true
 	require.NoError(t, m.syncActivity(ctx, 1, now.Add(20*time.Minute)))
 	state, err = m.Activity(ctx, 1)
@@ -151,11 +153,13 @@ func TestUpstreamActivityIntegration(t *testing.T) {
 	require.NotEmpty(t, state.WalletError)
 	require.Equal(t, now.Add(15*time.Minute).Unix(), state.WalletCheckedAt.Unix(), "failed wallet refresh preserves timestamp and amount")
 	failWallet = false
+	_, err = db.ExecContext(ctx, `INSERT INTO usage_logs VALUES(4,1,1,1,'local-4','remote-4','m','m',$1,2500,300)`, now.Add(21*time.Minute))
+	require.NoError(t, err)
 	mutate = true
 	require.ErrorIs(t, m.syncActivity(ctx, 1, now.Add(25*time.Minute)), ErrConflict)
 	state, err = m.Activity(ctx, 1)
 	require.NoError(t, err)
-	require.Equal(t, now.Add(15*time.Minute).Unix(), state.LastSuccess.Unix())
+	require.Equal(t, now.Add(20*time.Minute).Unix(), state.LastSuccess.Unix())
 	mutate = false
 	cfg.Group = "changed"
 	_, err = db.ExecContext(ctx, `UPDATE fork_upstream_pricing_sources SET config=$1::jsonb,revision=revision+1 WHERE account_id=1`, string(encoded(cfg)))

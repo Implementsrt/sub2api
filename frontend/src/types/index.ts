@@ -2307,6 +2307,8 @@ export interface UserErrorListParams {
 }
 
 export interface UsageQueryParams {
+
+  session_search?: string
   page?: number
   page_size?: number
   api_key_id?: number

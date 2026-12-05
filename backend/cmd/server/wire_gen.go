@@ -188,7 +188,7 @@ func initializeApplication(buildInfo handler.BuildInfo) (*Application, error) {
 	channelMonitorV2Repository := repository.NewChannelMonitorV2Repository(db)
 	channelMonitorV2Service := service.ProvideChannelMonitorV2Service(channelMonitorV2Repository, settingService)
 	channelMonitorV2Handler := handler.NewChannelMonitorV2Handler(channelMonitorV2Service, apiKeyService)
-	upstreamPricingService, err := service.NewUpstreamPricingService(db, configConfig, secretEncryptor, usageLogRepository)
+	upstreamPricingService, err := service.NewUpstreamPricingService(db, configConfig, secretEncryptor, usageLogRepository, httpUpstream)
 	if err != nil {
 		return nil, err
 	}

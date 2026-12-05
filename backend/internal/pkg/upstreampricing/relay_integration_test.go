@@ -1,0 +1,175 @@
+package upstreampricing
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/require"
+)
+
+func TestRelayMigrationWalletAndBindingsIntegration(t *testing.T) {
+	dsn := os.Getenv("FORK_PRICING_TEST_DSN")
+	if dsn == "" {
+		t.Skip("isolated PostgreSQL required")
+	}
+	root, err := sql.Open("postgres", dsn)
+	require.NoError(t, err)
+	defer root.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	schema := "test_relay_" + randomToken()
+	_, err = root.ExecContext(ctx, `CREATE SCHEMA `+schema)
+	require.NoError(t, err)
+	defer func() { _, _ = root.ExecContext(context.Background(), `DROP SCHEMA `+schema+` CASCADE`) }()
+	u, err := url.Parse(dsn)
+	require.NoError(t, err)
+	q := u.Query()
+	q.Set("search_path", schema)
+	u.RawQuery = q.Encode()
+	db, err := sql.Open("postgres", u.String())
+	require.NoError(t, err)
+	defer db.Close()
+	_, err = db.ExecContext(ctx, `CREATE TABLE accounts(id bigint PRIMARY KEY,name text,type text,platform text,credentials jsonb,deleted_at timestamptz);
+ CREATE TABLE usage_logs(id bigint PRIMARY KEY,account_id bigint,created_at timestamptz);
+ INSERT INTO accounts VALUES(1,'one','apikey','openai','{"api_key":"synthetic-one"}',NULL),(2,'two','apikey','openai','{"api_key":"synthetic-two"}',NULL),(3,'three','apikey','openai','{"api_key":"synthetic-three"}',NULL);`)
+	require.NoError(t, err)
+	migrate := func(file string) {
+		b, e := os.ReadFile("../../../migrations/" + file)
+		require.NoError(t, e)
+		_, e = db.ExecContext(ctx, string(b))
+		require.NoError(t, e)
+	}
+	migrate("252_fork_upstream_pricing.sql")
+	migrate("254_fork_upstream_activity.sql")
+	store := &Store{DB: db}
+	fp, err := store.AccountFingerprint(ctx, 1)
+	require.NoError(t, err)
+	cfg := Config{Provider: "sub2api", BaseURL: "https://legacy.example", Group: "old", GroupID: "7", IntervalMinutes: 60}
+	_, err = db.ExecContext(ctx, `INSERT INTO fork_upstream_pricing_sources(account_id,config,credential,account_fingerprint,active_version) VALUES(1,$1,'fixture:synthetic-panel',$2,99),(2,$1,'fixture:synthetic-panel','second',NULL)`, string(encoded(cfg)), fp)
+	require.NoError(t, err)
+	migrate("255_fork_relay_accounts.sql")
+	relays, err := store.Relays(ctx)
+	require.NoError(t, err)
+	require.Len(t, relays, 2, "same domain must not merge wallets")
+	require.Equal(t, "fixture:synthetic-panel", relays[0].Credential)
+	var version int64
+	require.NoError(t, db.QueryRowContext(ctx, `SELECT active_version FROM fork_upstream_pricing_sources WHERE account_id=1`).Scan(&version))
+	require.EqualValues(t, 99, version)
+	calls := 0
+	fail, mutate := false, false
+	balance := "12.5"
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		require.Equal(t, "/api/v1/auth/me", r.URL.Path)
+		calls++
+		if mutate {
+			_, e := db.ExecContext(ctx, `UPDATE fork_relay_accounts SET revision=revision+1`)
+			require.NoError(t, e)
+		}
+		if fail {
+			w.WriteHeader(401)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"code": 0, "data": map[string]string{"balance": balance}})
+	}))
+	defer server.Close()
+	manager := NewManager(store, NewRemote(""), timingTestCipher{})
+	defer manager.Stop()
+	relay, err := manager.SaveRelay(ctx, RelayAccount{Name: "shared", Provider: "sub2api", BaseURL: server.URL, Token: "synthetic-panel", Pinned: true, LowBalance: "5"})
+	require.NoError(t, err)
+	blob, err := json.Marshal(relay)
+	require.NoError(t, err)
+	require.NotContains(t, string(blob), "synthetic-panel")
+	require.NoError(t, manager.BindRelay(ctx, relay.ID, 1, "11"))
+	require.NoError(t, manager.BindRelay(ctx, relay.ID, 2, "12"))
+	source, err := store.Source(ctx, 1)
+	require.NoError(t, err)
+	require.True(t, source.RelayNeedsReview)
+	require.Empty(t, source.Config.Group)
+	source3, err := store.Source(ctx, 3)
+	require.NoError(t, err)
+	// Binding invalidates even previews created before the first source row exists.
+	fp3, err := store.AccountFingerprint(ctx, 3)
+	require.NoError(t, err)
+	preview, err := store.SavePreview(ctx, 3, source3.Revision, cfg, "fixture:synthetic-panel", fp3, fixtureCatalog())
+	require.NoError(t, err)
+	require.NoError(t, manager.BindRelay(ctx, relay.ID, 3, "13"))
+	_, err = store.ApplyPreview(ctx, 3, preview.ID)
+	require.ErrorIs(t, err, ErrConflict)
+	source3, err = store.Source(ctx, 3)
+	require.NoError(t, err)
+	require.True(t, source3.HasCredential)
+	_, _, _, _, err = manager.prepare(ctx, 3, source3.Config)
+	require.NoError(t, err, "first price setup reuses shared encrypted credential")
+	now := time.Now().Add(time.Second)
+	require.NoError(t, manager.SyncRelayWallet(ctx, relay.ID, false, now))
+	require.Equal(t, 1, calls)
+	require.ErrorIs(t, manager.SyncRelayWallet(ctx, relay.ID, false, now.Add(time.Minute)), ErrBusy)
+	require.NoError(t, manager.SyncRelayWallet(ctx, relay.ID, false, now.Add(5*time.Minute)))
+	require.Equal(t, 1, calls, "idle cycle makes no remote call")
+	_, err = db.ExecContext(ctx, `INSERT INTO usage_logs VALUES(1,1,$1),(2,2,$1)`, now.Add(6*time.Minute))
+	require.NoError(t, err)
+	balance = "0"
+	require.NoError(t, manager.SyncRelayWallet(ctx, relay.ID, false, now.Add(10*time.Minute)))
+	require.Equal(t, 2, calls, "two accounts share one query")
+	relay, err = store.Relay(ctx, relay.ID)
+	require.NoError(t, err)
+	require.Equal(t, "0", *relay.WalletBalance)
+	state, err := manager.Activity(ctx, 3)
+	require.NoError(t, err)
+	require.Equal(t, "0", *state.WalletBalance, "wallet visible before prices are configured")
+	// A failed/unfinished model call is observed before a usage row exists.
+	manager.relayCalls.Store(int64(2), now.Add(11*time.Minute))
+	manager.flushRelayCalls()
+	fail = true
+	require.Error(t, manager.SyncRelayWallet(ctx, relay.ID, false, now.Add(15*time.Minute)))
+	relay, err = store.Relay(ctx, relay.ID)
+	require.NoError(t, err)
+	require.Equal(t, "0", *relay.WalletBalance)
+	require.NotEmpty(t, relay.WalletError)
+	require.WithinDuration(t, now.Add(10*time.Minute), *relay.WalletCheckedAt, time.Millisecond)
+	require.NoError(t, manager.SyncRelayWallet(ctx, relay.ID, false, now.Add(20*time.Minute)))
+	require.Equal(t, 3, calls, "failed attempts do not extend activity into idle cycles")
+	fail = false
+	balance = "-2.25"
+	require.NoError(t, manager.SyncRelayWallet(ctx, relay.ID, true, now.Add(21*time.Minute)))
+	relay, err = store.Relay(ctx, relay.ID)
+	require.NoError(t, err)
+	require.Equal(t, "-2.25", *relay.WalletBalance)
+	require.Empty(t, relay.WalletError)
+	// Rebinding forces an immediate check, even with an existing successful snapshot.
+	require.NoError(t, manager.BindRelay(ctx, relay.ID, 3, "13"))
+	require.NoError(t, manager.SyncRelayWallet(ctx, relay.ID, false, now.Add(22*time.Minute)))
+	require.Equal(t, 5, calls)
+	edit := *relay
+	edit.BaseURL = "https://other.example"
+	edit.Token = "replacement"
+	_, err = manager.SaveRelay(ctx, edit)
+	require.Error(t, err)
+	edit = *relay
+	edit.Name = "renamed"
+	_, err = manager.SaveRelay(ctx, edit)
+	require.NoError(t, err)
+	_, err = manager.SaveRelay(ctx, edit)
+	require.ErrorIs(t, err, ErrConflict)
+	relay, err = store.Relay(ctx, relay.ID)
+	require.NoError(t, err)
+	require.Error(t, store.ArchiveRelay(ctx, relay.ID, relay.Revision))
+	mutate = true
+	require.ErrorIs(t, manager.SyncRelayWallet(ctx, relay.ID, true, now.Add(23*time.Minute)), ErrConflict)
+	after, err := store.Relay(ctx, relay.ID)
+	require.NoError(t, err)
+	require.WithinDuration(t, now.Add(22*time.Minute), *after.WalletCheckedAt, time.Millisecond)
+	for _, id := range []int64{1, 2, 3} {
+		require.NoError(t, store.UnbindRelay(ctx, relay.ID, id))
+	}
+	require.NoError(t, store.ArchiveRelay(ctx, relay.ID, after.Revision))
+	_, err = store.Relay(ctx, relay.ID)
+	require.Error(t, err)
+}

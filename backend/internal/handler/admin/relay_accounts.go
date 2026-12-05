@@ -1,0 +1,263 @@
+package admin
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/Wei-Shaw/sub2api/internal/pkg/adminaccess"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/response"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/upstreampricing"
+	"github.com/Wei-Shaw/sub2api/internal/service"
+	"github.com/gin-gonic/gin"
+)
+
+func (h *UpstreamPricingHandler) relayAccess(c *gin.Context) bool {
+	if adminaccess.RestrictedFromContext(c.Request.Context()) != nil {
+		response.Forbidden(c, "中转站账号仅供完整管理员管理")
+		return false
+	}
+	if h.pricing == nil || h.pricing.Manager == nil {
+		response.Error(c, 503, "中转站账号服务未启用")
+		return false
+	}
+	return true
+}
+func (h *UpstreamPricingHandler) relayID(c *gin.Context) (int64, bool) {
+	if !h.relayAccess(c) {
+		return 0, false
+	}
+	id, err := strconv.ParseInt(c.Param("relayId"), 10, 64)
+	if err != nil || id <= 0 {
+		response.BadRequest(c, "中转站账号 ID 无效")
+		return 0, false
+	}
+	return id, true
+}
+func (h *UpstreamPricingHandler) Relays(c *gin.Context) {
+	if !h.relayAccess(c) {
+		return
+	}
+	v, err := h.pricing.Store.Relays(c.Request.Context())
+	if err != nil {
+		pricingError(c, err)
+		return
+	}
+	c.Header("Cache-Control", "no-store")
+	response.Success(c, v)
+}
+func (h *UpstreamPricingHandler) SaveRelay(c *gin.Context) {
+	if !h.relayAccess(c) {
+		return
+	}
+	var v upstreampricing.RelayAccount
+	if c.ShouldBindJSON(&v) != nil {
+		response.BadRequest(c, "中转站账号格式无效")
+		return
+	}
+	v.ID = 0
+	if c.Param("relayId") != "" {
+		id, ok := h.relayID(c)
+		if !ok {
+			return
+		}
+		v.ID = id
+	}
+	v.Credential = "" // Credentials from input are accepted through token only.
+	result, err := h.pricing.SaveRelay(c.Request.Context(), v)
+	if err != nil {
+		pricingError(c, err)
+		return
+	}
+	c.Header("Cache-Control", "no-store")
+	response.Success(c, result)
+}
+func (h *UpstreamPricingHandler) RelayKeys(c *gin.Context) {
+	id, ok := h.relayID(c)
+	if !ok {
+		return
+	}
+	page, err := strconv.Atoi(c.DefaultQuery("page", "1"))
+	if err != nil {
+		response.BadRequest(c, "页码无效")
+		return
+	}
+	v, err := h.pricing.RelayKeys(c.Request.Context(), id, page)
+	if err != nil {
+		pricingError(c, err)
+		return
+	}
+	c.Header("Cache-Control", "no-store")
+	response.Success(c, v)
+}
+func (h *UpstreamPricingHandler) RevealRelayKey(c *gin.Context) {
+	id, ok := h.relayID(c)
+	if !ok {
+		return
+	}
+	key, err := h.pricing.RelayKeySecret(c.Request.Context(), id, c.Param("keyId"))
+	if err != nil {
+		pricingError(c, err)
+		return
+	}
+	c.Header("Cache-Control", "no-store")
+	response.Success(c, gin.H{"key": key})
+}
+func (h *UpstreamPricingHandler) RefreshRelayWallet(c *gin.Context) {
+	id, ok := h.relayID(c)
+	if !ok {
+		return
+	}
+	ctx, cancel := context.WithTimeout(c.Request.Context(), 40*time.Second)
+	defer cancel()
+	if err := h.pricing.SyncRelayWallet(ctx, id, true, time.Now()); err != nil {
+		pricingError(c, err)
+		return
+	}
+	v, err := h.pricing.Store.Relay(ctx, id)
+	if err != nil {
+		pricingError(c, err)
+		return
+	}
+	response.Success(c, v)
+}
+func (h *UpstreamPricingHandler) BindRelay(c *gin.Context) {
+	id, ok := h.relayID(c)
+	if !ok {
+		return
+	}
+	var body struct {
+		AccountID int64 `json:"account_id"`
+	}
+	if c.ShouldBindJSON(&body) != nil || body.AccountID <= 0 {
+		response.BadRequest(c, "请选择已有 API Key 账号")
+		return
+	}
+	if err := h.pricing.BindRelay(c.Request.Context(), id, body.AccountID, ""); err != nil {
+		pricingError(c, err)
+		return
+	}
+	response.Success(c, gin.H{"saved": true})
+}
+func (h *UpstreamPricingHandler) UnbindRelay(c *gin.Context) {
+	id, ok := h.relayID(c)
+	if !ok {
+		return
+	}
+	accountID, err := strconv.ParseInt(c.Param("accountId"), 10, 64)
+	if err != nil || accountID <= 0 {
+		response.BadRequest(c, "账号 ID 无效")
+		return
+	}
+	if err = h.pricing.Store.UnbindRelay(c.Request.Context(), id, accountID); err != nil {
+		pricingError(c, err)
+		return
+	}
+	response.Success(c, gin.H{"saved": true})
+}
+func (h *UpstreamPricingHandler) ArchiveRelay(c *gin.Context) {
+	id, ok := h.relayID(c)
+	if !ok {
+		return
+	}
+	var body struct {
+		Revision int64 `json:"revision"`
+	}
+	if c.ShouldBindJSON(&body) != nil {
+		response.BadRequest(c, "请求格式无效")
+		return
+	}
+	if err := h.pricing.Store.ArchiveRelay(c.Request.Context(), id, body.Revision); err != nil {
+		pricingError(c, err)
+		return
+	}
+	response.Success(c, gin.H{"saved": true})
+}
+
+// The normal account service owns account creation and scheduler notification.
+// Full upstream secrets stay on the server throughout this import operation.
+func (h *AccountHandler) ImportRelayKey(pricing *UpstreamPricingHandler) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		id, ok := pricing.relayID(c)
+		if !ok {
+			return
+		}
+		var body struct {
+			Name        string  `json:"name"`
+			Platform    string  `json:"platform"`
+			BaseURL     string  `json:"base_url"`
+			GroupIDs    []int64 `json:"group_ids"`
+			Concurrency int     `json:"concurrency"`
+		}
+		if c.ShouldBindJSON(&body) != nil || strings.TrimSpace(body.Name) == "" || len([]rune(body.Name)) > 120 {
+			response.BadRequest(c, "请填写有效的本地账号名称")
+			return
+		}
+		if body.Platform != "openai" && body.Platform != "claude" && body.Platform != "gemini" {
+			response.BadRequest(c, "请选择 OpenAI、Claude 或 Gemini 平台")
+			return
+		}
+		connection := upstreampricing.Config{Provider: "sub2api", BaseURL: body.BaseURL}
+		if err := upstreampricing.ValidateConfig(&connection); err != nil {
+			pricingError(c, err)
+			return
+		}
+		if body.Concurrency <= 0 {
+			body.Concurrency = 3
+		}
+		if body.Concurrency > 1000 {
+			response.BadRequest(c, "并发数超出范围")
+			return
+		}
+		keyID := c.Param("keyId")
+		// Serialize imports of the same remote key/platform across instances.
+		tx, err := pricing.pricing.Store.DB.BeginTx(c.Request.Context(), nil)
+		if err != nil {
+			pricingError(c, err)
+			return
+		}
+		defer tx.Rollback()
+		_, err = tx.ExecContext(c.Request.Context(), `SELECT pg_advisory_xact_lock(hashtextextended($1,0))`, "relay-import:"+strconv.FormatInt(id, 10)+":"+keyID+":"+body.Platform)
+		if err != nil {
+			pricingError(c, err)
+			return
+		}
+		var existing int64
+		err = tx.QueryRowContext(c.Request.Context(), `SELECT b.account_id FROM fork_relay_bindings b JOIN accounts a ON a.id=b.account_id AND a.deleted_at IS NULL
+ WHERE b.relay_id=$1 AND b.remote_key_id=$2 AND a.platform=$3 LIMIT 1`, id, keyID, body.Platform).Scan(&existing)
+		if err == nil {
+			response.Success(c, gin.H{"account_id": existing, "existing": true})
+			return
+		}
+		if !errors.Is(err, sql.ErrNoRows) {
+			pricingError(c, err)
+			return
+		}
+		key, err := pricing.pricing.RelayKeySecret(c.Request.Context(), id, keyID)
+		if err != nil {
+			pricingError(c, err)
+			return
+		}
+		account, err := h.adminService.CreateAccount(c.Request.Context(), &service.CreateAccountInput{
+			Name: strings.TrimSpace(body.Name), Platform: body.Platform, Type: "apikey",
+			Credentials: map[string]any{"api_key": key, "base_url": connection.BaseURL}, Concurrency: body.Concurrency,
+			Priority: 50, GroupIDs: body.GroupIDs, SkipDefaultGroupBind: len(body.GroupIDs) == 0,
+		})
+		if err != nil {
+			response.ErrorFrom(c, err)
+			return
+		}
+		if err = pricing.pricing.BindRelay(c.Request.Context(), id, account.ID, keyID); err != nil {
+			response.Error(c, 409, "本地账号已创建（ID "+strconv.FormatInt(account.ID, 10)+"），绑定失败；请在已有账号中绑定，避免重复创建")
+			return
+		}
+		if err = tx.Commit(); err != nil {
+			pricingError(c, err)
+			return
+		}
+		response.Success(c, gin.H{"account_id": account.ID, "existing": false})
+	}
+}

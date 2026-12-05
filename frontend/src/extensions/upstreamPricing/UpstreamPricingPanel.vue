@@ -6,17 +6,19 @@
     <p v-if="error" role="alert" class="rounded-lg bg-red-50 p-3 text-sm text-red-700 dark:bg-red-900/20 dark:text-red-300">{{ error }}</p>
     <p v-if="notice" role="status" class="text-sm text-green-700 dark:text-green-400">{{ notice }}</p>
     <p v-if="state?.account_changed" role="alert" class="text-sm text-amber-700">{{ labels.changedAccount }}</p>
+    <p v-if="state?.source.relay_needs_review" role="alert" class="text-sm text-amber-700">中转站绑定已变化，请选择分组后重新预览并应用定价。原有价格版本与历史记录保留。</p>
     <fieldset :disabled="busy || !state" class="space-y-4 disabled:opacity-60">
       <div class="grid grid-cols-2 gap-4">
         <label class="space-y-1 text-sm"><span>{{ labels.provider }}</span>
-          <select v-model="form.provider" class="input"><option value="newapi">New API</option><option value="sub2api">Sub2API</option></select>
+          <select v-model="form.provider" class="input" :disabled="!!state?.source.relay_account_id"><option value="newapi">New API</option><option value="sub2api">Sub2API</option></select>
         </label>
-        <label class="space-y-1 text-sm"><span>{{ labels.baseUrl }}</span><input v-model.trim="form.base_url" class="input" type="url" placeholder="https://example.com" autocomplete="off" /></label>
-        <label v-if="form.provider === 'newapi'" class="space-y-1 text-sm"><span>{{ labels.userId }}</span><input v-model.trim="form.user_id" class="input" inputmode="numeric" :placeholder="labels.userIdHint" autocomplete="off" /></label>
-        <label class="space-y-1 text-sm"><span>{{ labels.token }}</span><input v-model="form.token" class="input" type="password" autocomplete="new-password" :placeholder="state?.source.has_credential ? labels.tokenSaved : ''" /></label>
+        <label class="space-y-1 text-sm"><span>{{ labels.baseUrl }}</span><input v-model.trim="form.base_url" class="input" type="url" placeholder="https://example.com" autocomplete="off" :disabled="!!state?.source.relay_account_id" /></label>
+        <label v-if="form.provider === 'newapi'" class="space-y-1 text-sm"><span>{{ labels.userId }}</span><input v-model.trim="form.user_id" class="input" inputmode="numeric" :placeholder="labels.userIdHint" autocomplete="off" :disabled="!!state?.source.relay_account_id" /></label>
+        <label v-if="!state?.source.relay_account_id" class="space-y-1 text-sm"><span>{{ labels.token }}</span><input v-model="form.token" class="input" type="password" autocomplete="new-password" :placeholder="state?.source.has_credential ? labels.tokenSaved : ''" /></label>
       </div>
       <p class="text-xs text-gray-500">{{ labels.tokenHint }}</p>
-      <BrowserImportPanel :account-id="accountId" :revision="state?.source.revision || 0" :config="form" @imported="receiveImport" />
+      <p v-if="state?.source.relay_account_id" class="text-xs text-gray-500">连接凭证由中转站账号统一管理。</p>
+      <BrowserImportPanel v-else :account-id="accountId" :revision="state?.source.revision || 0" :config="form" @imported="receiveImport" />
       <p v-if="form.browser_import_id" role="status" class="text-sm text-green-700">面板凭证已验证并暂存，请在 5 分钟内预览价格；应用后加密保存。</p>
       <div class="flex items-end gap-3">
         <label class="flex-1 space-y-1 text-sm"><span>{{ labels.group }}</span>

@@ -59,6 +59,10 @@ func TestUpstreamPricingStoreIntegration(t *testing.T) {
 	require.NoError(t, err)
 	_, err = db.ExecContext(ctx, string(migration))
 	require.NoError(t, err)
+	relayMigration, err := os.ReadFile("../../../migrations/255_fork_relay_accounts.sql")
+	require.NoError(t, err)
+	_, err = db.ExecContext(ctx, string(relayMigration))
+	require.NoError(t, err)
 	_, err = db.ExecContext(ctx, `INSERT INTO accounts VALUES(7000000001,'apikey','openai','{"base_url":"https://example.com","api_key":"synthetic-inference-key"}',NULL)`)
 	require.NoError(t, err)
 	s := &Store{DB: db}

@@ -135,7 +135,7 @@ func (m *Manager) CompareTiming(ctx context.Context, accountID, usageID int64) (
 		local.FirstTokenMs = &first.Int64
 	}
 	src, err := m.Store.Source(ctx, accountID)
-	if err != nil || !src.HasCredential {
+	if err != nil || !src.HasCredential || src.RelayNeedsReview {
 		return nil, safeError("请先在账号的上游定价中保存面板读取凭证与准确分组")
 	}
 	fp, err := m.Store.AccountFingerprint(ctx, accountID)

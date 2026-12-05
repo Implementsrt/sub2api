@@ -1,6 +1,7 @@
 <template>
   <div class="flex w-[15ch] max-w-[15ch] flex-col items-start gap-1" :title="details" data-testid="session-name-cell">
-    <span class="block w-full truncate text-sm">{{ row.session_name || '—' }}</span>
+    <button v-if="row.session_name" type="button" class="block w-full truncate text-left text-sm hover:text-primary-600 hover:underline" @click="emit('search', row.session_identity?.thread_id || row.session_id || row.session_name)">{{ row.session_name }}</button>
+    <span v-else class="block w-full truncate text-sm">—</span>
     <span v-if="tool" class="rounded bg-blue-50 px-1.5 py-0.5 text-xs text-blue-700 dark:bg-blue-900/30 dark:text-blue-300">{{ labels.toolCall }}</span>
     <span v-if="kindLabel" class="rounded bg-blue-50 px-1.5 py-0.5 text-xs text-blue-700 dark:bg-blue-900/30 dark:text-blue-300">{{ kindLabel }}</span>
     <span v-if="!exact && !tool" class="rounded bg-amber-50 px-1.5 py-0.5 text-xs text-amber-700 dark:bg-amber-900/30 dark:text-amber-300">{{ labels.threadMissing }}</span>
@@ -11,6 +12,7 @@
 import { computed } from 'vue'
 import { usePersonalUsageLabels, type PersonalUsageLog } from './index'
 const props = defineProps<{ row: PersonalUsageLog }>()
+const emit = defineEmits<{ search: [value: string] }>()
 const labels = usePersonalUsageLabels()
 const exact = computed(() => props.row.session_identity?.match === 'thread')
 const tool = computed(() => props.row.session_identity?.kind === 'tool')
