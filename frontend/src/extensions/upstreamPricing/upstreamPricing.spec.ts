@@ -70,6 +70,23 @@ describe('upstream pricing configuration', () => {
     expect(api.preview).not.toHaveBeenCalled(); expect(api.apply).not.toHaveBeenCalled()
     wrapper.unmount()
   })
+  it('clears the reference context limit before creating a different manual price', async () => {
+    const saved = state(); saved.catalog!.models[0]!.input_token_limit = 200000
+    api.get.mockResolvedValue(saved)
+    const wrapper = panel(); await flushPromises()
+    await button(wrapper, 'mapped').trigger('click')
+    await button(wrapper, '加入待应用规则').trigger('click')
+    const editor = wrapper.findAll('details').find(details => details.find('summary').text().startsWith('人工覆盖'))!
+    await editor.find('input').setValue('another')
+    const priceInputs = editor.findAll('input')
+    await priceInputs[1]!.setValue('1'); await priceInputs[2]!.setValue('2')
+    await button(wrapper, '加入待应用规则').trigger('click')
+    await button(wrapper, '预览价格差异').trigger('click'); await flushPromises()
+    const overrides = api.preview.mock.calls[0]![2].overrides
+    expect(overrides.find((p: { model: string }) => p.model === 'mapped').input_token_limit).toBe(200000)
+    expect(overrides.find((p: { model: string }) => p.model === 'another').input_token_limit).toBeUndefined()
+    wrapper.unmount()
+  })
   it('requires a new preview after a connection edit', async () => {
     const wrapper = panel(); await flushPromises()
     await button(wrapper, '预览价格差异').trigger('click'); await flushPromises()

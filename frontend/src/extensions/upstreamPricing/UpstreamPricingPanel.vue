@@ -159,7 +159,7 @@ const priceFields = computed<{ key: PriceField; label: string }[]>(() => [
   { key: 'cache_write', label: labels.value.cacheWrite }, { key: 'cache_write_1h', label: labels.value.cache1h }, { key: 'cache_write_30m', label: labels.value.cache30m }, { key: 'cache_write_12h', label: labels.value.cache12h },
 ])
 function setPrice(key: PriceField | 'request', event: Event) { const value = (event.target as HTMLInputElement).value.trim(); editor[key] = value === '' ? null : value }
-function clearEditor() { Object.assign(editor, blankPrice(), { cache_write_1h: null, cache_write_30m: null, cache_write_12h: null }) }
+function clearEditor() { Object.assign(editor, blankPrice(), { input_token_limit: undefined, cache_write_1h: null, cache_write_30m: null, cache_write_12h: null }) }
 function editOverride(p: Price) { clearEditor(); Object.assign(editor, p, { mode: p.mode === 'unavailable' ? 'token' : p.mode }); editorOpen.value = true }
 function saveOverride() {
   if (!editor.model) return
