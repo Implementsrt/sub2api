@@ -14,12 +14,13 @@ type UpstreamPricingService struct{ *upstreampricing.Manager }
 
 type NewAPIGroupRate = upstreampricing.Group
 
-func NewUpstreamPricingService(db *sql.DB, cfg *config.Config, legacy SecretEncryptor, repo UsageLogRepository, upstream HTTPUpstream) (*UpstreamPricingService, error) {
+func NewUpstreamPricingService(db *sql.DB, cfg *config.Config, legacy SecretEncryptor, repo UsageLogRepository, upstream HTTPUpstream, prices *PricingService) (*UpstreamPricingService, error) {
 	credentials, err := upstreampricing.NewCredentialCipher(cfg.JWT.Secret, legacy)
 	if err != nil {
 		return nil, err
 	}
 	m := upstreampricing.NewManager(&upstreampricing.Store{DB: db}, upstreampricing.NewRemote(cfg.Update.ProxyURL), credentials)
+	m.Remote.OfficialPrices = prices.upstreamReferencePrices
 	if extension, ok := repo.(interface {
 		SetUpstreamPricing(*upstreampricing.Manager)
 	}); ok {

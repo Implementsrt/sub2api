@@ -50,6 +50,23 @@ func (h *UpstreamPricingHandler) Relays(c *gin.Context) {
 	c.Header("Cache-Control", "no-store")
 	response.Success(c, v)
 }
+func (h *UpstreamPricingHandler) ReorderRelays(c *gin.Context) {
+	if !h.relayAccess(c) {
+		return
+	}
+	var body struct {
+		IDs []int64 `json:"ids"`
+	}
+	if c.ShouldBindJSON(&body) != nil {
+		response.BadRequest(c, "排序列表格式无效")
+		return
+	}
+	if err := h.pricing.Store.ReorderRelays(c.Request.Context(), body.IDs); err != nil {
+		pricingError(c, err)
+		return
+	}
+	response.Success(c, gin.H{"saved": true})
+}
 func (h *UpstreamPricingHandler) SaveRelay(c *gin.Context) {
 	if !h.relayAccess(c) {
 		return
@@ -86,7 +103,7 @@ func (h *UpstreamPricingHandler) RelayKeys(c *gin.Context) {
 		response.BadRequest(c, "页码无效")
 		return
 	}
-	v, err := h.pricing.RelayKeys(c.Request.Context(), id, page)
+	v, err := h.pricing.CachedRelayKeys(c.Request.Context(), id, page, c.Query("refresh") == "1")
 	if err != nil {
 		pricingError(c, err)
 		return

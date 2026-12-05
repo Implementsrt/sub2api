@@ -3,6 +3,7 @@ package upstreampricing
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"math/big"
@@ -15,7 +16,10 @@ import (
 	"time"
 )
 
-type Remote struct{ Client *http.Client }
+type Remote struct {
+	Client         *http.Client
+	OfficialPrices func() []Price
+}
 
 func NewRemote(proxyURL string) *Remote {
 	t := http.DefaultTransport.(*http.Transport).Clone()
@@ -103,6 +107,9 @@ func (r *Remote) request(ctx context.Context, c Config, method, path string) (ma
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != 200 {
+		if path == "/api/v1/model-plaza" && (resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusMethodNotAllowed) {
+			return nil, errPriceCatalogUnavailable
+		}
 		return nil, safeError(fmt.Sprintf("定价接口 HTTP %d：请检查凭证、权限和站点版本", resp.StatusCode))
 	}
 	b, err := io.ReadAll(io.LimitReader(resp.Body, 4000001))
@@ -235,10 +242,16 @@ func (r *Remote) Fetch(ctx context.Context, c Config) (Catalog, error) {
 	} else {
 		v, err := r.get(ctx, c, "/api/v1/model-plaza")
 		if err != nil {
+			if errors.Is(err, errPriceCatalogUnavailable) {
+				return r.officialCatalog(c, *selected)
+			}
 			return cat, err
 		}
 		cat, err = NormalizeSub2API(v, *selected, c.ModelPriceGroupID)
 		if err != nil {
+			if c.ModelPriceGroupID == "" && errors.Is(err, errPriceCatalogUnavailable) {
+				return r.officialCatalog(c, *selected)
+			}
 			return cat, err
 		}
 	}
@@ -392,11 +405,14 @@ func NormalizeSub2API(v map[string]any, g Group, modelPriceGroupID string) (Cata
 		if modelPriceGroupID != "" {
 			return Catalog{}, safeError("所选模型价格来源分组已不在模型广场中，请重新读取并选择")
 		}
-		return Catalog{}, safeError("站点未公布所选计费分组的模型价格，可选择模型价格来源分组")
+		return Catalog{}, errPriceCatalogUnavailable
 	}
 	models, ok := selected["models"].([]any)
 	if !ok || len(models) > 10000 {
 		return Catalog{}, safeError("所选分组模型目录结构不兼容")
+	}
+	if modelPriceGroupID == "" && len(models) == 0 {
+		return Catalog{}, errPriceCatalogUnavailable
 	}
 	if modelPriceGroupID != "" && len(models) == 0 {
 		return Catalog{}, safeError("所选模型价格来源分组没有公布模型目录")

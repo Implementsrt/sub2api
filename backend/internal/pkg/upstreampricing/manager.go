@@ -28,11 +28,12 @@ func NewManager(store *Store, remote *Remote, cipher Cipher) *Manager {
 
 func (m *Manager) Start() {
 	m.once.Do(func() {
-		m.wg.Add(4)
+		m.wg.Add(5)
 		go m.jobLoop()
 		go m.syncLoop()
 		go m.activityLoop()
 		go m.relayWalletLoop()
+		go m.relayCatalogLoop()
 	})
 }
 func (m *Manager) Stop() { m.cancel(); m.wg.Wait() }
@@ -85,9 +86,12 @@ func (m *Manager) prepare(ctx context.Context, id int64, c Config) (Config, *Sou
 }
 
 func (m *Manager) Groups(ctx context.Context, id int64, c Config) ([]Group, error) {
-	c, _, _, _, err := m.prepare(ctx, id, c)
+	c, src, _, _, err := m.prepare(ctx, id, c)
 	if err != nil {
 		return nil, err
+	}
+	if src.RelayAccountID > 0 {
+		return m.RelayGroups(ctx, src.RelayAccountID, false)
 	}
 	return m.Remote.Groups(ctx, c)
 }

@@ -140,6 +140,10 @@ func (m *Manager) Activity(ctx context.Context, id int64) (*ActivityState, error
 			return nil, relayErr
 		}
 		state.WalletBalance, state.WalletCheckedAt, state.WalletError = relay.WalletBalance, relay.WalletCheckedAt, relay.WalletError
+		state.RechargeURL = relay.RechargeURL
+		if state.RechargeURL == "" {
+			state.RechargeURL = relay.BaseURL
+		}
 		state.Configured = true
 	}
 	return state, nil

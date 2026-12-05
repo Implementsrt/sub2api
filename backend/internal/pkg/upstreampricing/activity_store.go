@@ -19,6 +19,7 @@ type ActivityState struct {
 	WalletBalance   *string    `json:"wallet_balance"`
 	WalletCheckedAt *time.Time `json:"wallet_checked_at"`
 	WalletError     string     `json:"wallet_error"`
+	RechargeURL     string     `json:"recharge_url,omitempty"`
 	Identity        string     `json:"-"`
 }
 

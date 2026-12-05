@@ -32,10 +32,13 @@ type RelayAccount struct {
 	WalletForce     bool           `json:"-"`
 }
 type RelayBinding struct {
-	AccountID   int64  `json:"account_id"`
-	Name        string `json:"name"`
-	Platform    string `json:"platform"`
-	RemoteKeyID string `json:"remote_key_id"`
+	PricingGroup string `json:"pricing_group"`
+	PricingReady bool   `json:"pricing_ready"`
+	PricingError string `json:"pricing_error"`
+	AccountID    int64  `json:"account_id"`
+	Name         string `json:"name"`
+	Platform     string `json:"platform"`
+	RemoteKeyID  string `json:"remote_key_id"`
 }
 
 func (v RelayAccount) config() Config {
@@ -105,8 +108,8 @@ func (s *Store) Relays(ctx context.Context) ([]RelayAccount, error) {
 	if err != nil {
 		return nil, err
 	}
-	bindings, err := s.DB.QueryContext(ctx, `SELECT b.relay_id,b.account_id,a.name,a.platform,b.remote_key_id
- FROM fork_relay_bindings b JOIN accounts a ON a.id=b.account_id AND a.deleted_at IS NULL ORDER BY b.account_id`)
+	bindings, err := s.DB.QueryContext(ctx, `SELECT b.relay_id,b.account_id,a.name,a.platform,b.remote_key_id,COALESCE(s.config->>'group',''),s.active_version IS NOT NULL,COALESCE(s.last_error,'')
+ FROM fork_relay_bindings b JOIN accounts a ON a.id=b.account_id AND a.deleted_at IS NULL LEFT JOIN fork_upstream_pricing_sources s ON s.account_id=b.account_id ORDER BY b.account_id`)
 	if err != nil {
 		return nil, err
 	}
@@ -118,7 +121,7 @@ func (s *Store) Relays(ctx context.Context) ([]RelayAccount, error) {
 	for bindings.Next() {
 		var id int64
 		var b RelayBinding
-		if err = bindings.Scan(&id, &b.AccountID, &b.Name, &b.Platform, &b.RemoteKeyID); err != nil {
+		if err = bindings.Scan(&id, &b.AccountID, &b.Name, &b.Platform, &b.RemoteKeyID, &b.PricingGroup, &b.PricingReady, &b.PricingError); err != nil {
 			return nil, err
 		}
 		if i, ok := byID[id]; ok {
@@ -270,7 +273,7 @@ func (m *Manager) bindRelay(ctx context.Context, relayID, accountID int64, remot
 	}
 	config := Config{Provider: "newapi", Automatic: true, IntervalMinutes: 60}
 	_, err = tx.ExecContext(ctx, `INSERT INTO fork_upstream_pricing_sources(account_id,revision,config,credential,account_fingerprint)
- VALUES($1,1,$2,'',$3) ON CONFLICT(account_id) DO UPDATE SET revision=fork_upstream_pricing_sources.revision+1,lease_token=NULL,lease_until=NULL`, accountID, string(encoded(config)), fp)
+ VALUES($1,1,$2,'',$3) ON CONFLICT(account_id) DO UPDATE SET revision=fork_upstream_pricing_sources.revision+1,lease_token=NULL,lease_until=NULL,last_attempt=NULL,last_error=''`, accountID, string(encoded(config)), fp)
 	if err != nil {
 		return err
 	}

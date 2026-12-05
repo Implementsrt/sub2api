@@ -42,21 +42,23 @@ type ModelPriceGroup struct {
 // Prices are USD per million tokens, before the upstream group multiplier.
 // Nil means unknown; explicit zero is a valid price.
 type Price struct {
-	Model         string  `json:"model"`
-	Mode          string  `json:"mode"`
-	Input         *string `json:"input"`
-	Output        *string `json:"output"`
-	CacheRead     *string `json:"cache_read"`
-	CacheWrite    *string `json:"cache_write"`
-	CacheWrite1h  *string `json:"cache_write_1h,omitempty"`
-	CacheWrite30m *string `json:"cache_write_30m,omitempty"`
-	CacheWrite12h *string `json:"cache_write_12h,omitempty"`
-	Request       *string `json:"request"`
-	Reason        string  `json:"reason,omitempty"`
-	Manual        bool    `json:"manual,omitempty"`
+	InputTokenLimit int     `json:"input_token_limit,omitempty"`
+	Model           string  `json:"model"`
+	Mode            string  `json:"mode"`
+	Input           *string `json:"input"`
+	Output          *string `json:"output"`
+	CacheRead       *string `json:"cache_read"`
+	CacheWrite      *string `json:"cache_write"`
+	CacheWrite1h    *string `json:"cache_write_1h,omitempty"`
+	CacheWrite30m   *string `json:"cache_write_30m,omitempty"`
+	CacheWrite12h   *string `json:"cache_write_12h,omitempty"`
+	Request         *string `json:"request"`
+	Reason          string  `json:"reason,omitempty"`
+	Manual          bool    `json:"manual,omitempty"`
 }
 
 type Catalog struct {
+	PricingSource   string           `json:"pricing_source,omitempty"`
 	Group           Group            `json:"group"`
 	ModelPriceGroup *ModelPriceGroup `json:"model_price_group,omitempty"`
 	Models          []Price          `json:"models"`
@@ -300,6 +302,10 @@ func Calculate(c Catalog, u Usage) Estimate {
 		return e
 	}
 	total := new(big.Rat)
+	if p.InputTokenLimit > 0 && u.Input+u.CacheRead+u.CacheWrite > p.InputTokenLimit {
+		e.Reason = "超出内置参考价格支持的上下文区间，请配置阶梯价格"
+		return e
+	}
 	if p.Mode == "per_request" {
 		total, _ = decimal(*p.Request)
 	} else {

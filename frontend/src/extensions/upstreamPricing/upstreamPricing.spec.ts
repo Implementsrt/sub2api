@@ -58,6 +58,18 @@ describe('upstream pricing configuration', () => {
     expect(wrapper.find('input[type=password]').element).toHaveProperty('value', '')
     wrapper.unmount()
   })
+  it('loads station cached groups automatically and labels built-in reference prices', async () => {
+    const saved = state(); saved.source.relay_account_id = 1
+    saved.catalog!.pricing_source = 'builtin'
+    api.get.mockResolvedValue(saved)
+    api.groups.mockResolvedValue([{ name: 'paid', multiplier: '0.5' }, { name: 'other', multiplier: '1' }])
+    const wrapper = panel(); await flushPromises()
+    expect(api.groups).toHaveBeenCalledWith(7, 1, expect.objectContaining({ group: 'paid' }), expect.any(AbortSignal))
+    expect(wrapper.findAll('option').some(option => option.text().includes('other'))).toBe(true)
+    expect(wrapper.text()).toContain('内置参考价格 × 上游分组倍率')
+    expect(api.preview).not.toHaveBeenCalled(); expect(api.apply).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
   it('requires a new preview after a connection edit', async () => {
     const wrapper = panel(); await flushPromises()
     await button(wrapper, '预览价格差异').trigger('click'); await flushPromises()

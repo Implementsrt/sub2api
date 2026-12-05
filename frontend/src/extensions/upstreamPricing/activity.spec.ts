@@ -11,13 +11,23 @@ beforeEach(() => { vi.useFakeTimers(); api.activity.mockReset(); api.activity.mo
 afterEach(() => { vi.useRealTimers() })
 
 describe('cached upstream wallet', () => {
+  it('places a new-tab station recharge link below the balance', async () => {
+    api.activity.mockResolvedValue({ ...fixture(), recharge_url: 'https://relay.example.com/topup' })
+    const wrapper = mount(AccountWalletCell, { props: { accountId: 7, enabled: true } }); await flushPromises()
+    const link = wrapper.get('a'); expect(link.attributes('href')).toBe('https://relay.example.com/topup')
+    expect(link.attributes('target')).toBe('_blank'); expect(link.attributes('rel')).toContain('noopener')
+    expect(wrapper.text()).toContain('$0.00')
+    api.activity.mockResolvedValue({ ...fixture(), recharge_url: 'javascript:alert(1)' })
+    await wrapper.setProps({ refreshToken: 1 }); await flushPromises()
+    expect(wrapper.find('a').exists()).toBe(false); wrapper.unmount()
+  })
   it('preserves zero and negative balances, and explains that a shared station wallet is not local credit', async () => {
     const wrapper = mount(AccountWalletCell, { props: { accountId: 7, enabled: true } }); await flushPromises()
-    expect(wrapper.text()).toBe('$0')
+    expect(wrapper.text()).toBe('$0.00')
     expect(wrapper.attributes('title')).toContain('同一站点钱包可能被多个调用账号共用')
     api.activity.mockResolvedValue({ ...fixture(), wallet_balance: '-2.125' })
     await wrapper.setProps({ refreshToken: 1 }); await flushPromises()
-    expect(wrapper.text()).toBe('$-2.125')
+    expect(wrapper.text()).toBe('$-2.13')
     expect(wrapper.get('span').classes()).toContain('text-red-600')
     wrapper.unmount()
   })
@@ -44,7 +54,7 @@ describe('cached upstream wallet', () => {
     api.activity.mockResolvedValue({ ...fixture(), wallet_balance: '12' })
     await wrapper.setProps({ accountId: 8 }); await flushPromises()
     resolve({ ...fixture(), wallet_balance: '999' }); await flushPromises()
-    expect(wrapper.text()).toBe('$12')
+    expect(wrapper.text()).toBe('$12.00')
     wrapper.unmount()
   })
   it('shows schedule and failures separately from price scheduling', async () => {

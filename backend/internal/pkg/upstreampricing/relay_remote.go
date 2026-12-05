@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"time"
 )
 
 type RelayKey struct {
@@ -19,9 +20,11 @@ type RelayKey struct {
 	maskedKey string
 }
 type RelayKeys struct {
-	Items []RelayKey `json:"items"`
-	Page  int        `json:"page"`
-	Total int64      `json:"total"`
+	CheckedAt *time.Time `json:"checked_at,omitempty"`
+	LastError string     `json:"last_error,omitempty"`
+	Items     []RelayKey `json:"items"`
+	Page      int        `json:"page"`
+	Total     int64      `json:"total"`
 }
 
 func (m *Manager) relayConfig(ctx context.Context, id int64) (Config, *RelayAccount, error) {
@@ -40,11 +43,7 @@ func (m *Manager) relayConfig(ctx context.Context, id int64) (Config, *RelayAcco
 	return c, v, nil
 }
 func (m *Manager) RelayKeys(ctx context.Context, id int64, page int) (*RelayKeys, error) {
-	c, _, err := m.relayConfig(ctx, id)
-	if err != nil {
-		return nil, err
-	}
-	return m.Remote.relayKeys(ctx, c, page)
+	return m.CachedRelayKeys(ctx, id, page, false)
 }
 func (r *Remote) relayKeys(ctx context.Context, c Config, page int) (*RelayKeys, error) {
 	if page < 1 || page > 100000 {
@@ -82,6 +81,9 @@ func (r *Remote) relayKeys(ctx context.Context, c Config, page int) (*RelayKeys,
 		group := stringValue(raw["group"])
 		if nested, ok := raw["group"].(map[string]any); ok {
 			group = stringValue(nested["name"])
+			if groupID == "" {
+				groupID = stringValue(nested["id"])
+			}
 		}
 		key := stringValue(raw["key"])
 		hint, format := relayKeyHint(key)

@@ -2,6 +2,7 @@ import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 export interface Price {
+  input_token_limit?: number
   model: string
   mode: 'token' | 'per_request' | 'unavailable'
   input: string | null
@@ -39,6 +40,7 @@ export interface ActivityState {
   wallet_balance: string | null
   wallet_checked_at: string | null
   wallet_error: string
+  recharge_url?: string
 }
 export interface ComparisonAccount {
   id: number; name: string; provider: string; base_url: string; group: string; automatic: boolean
@@ -53,6 +55,7 @@ export interface PricingComparison {
 export interface BrowserImportStart { id: string; ticket: string; expires_at: string }
 export interface BrowserImportStatus { id: string; status: 'waiting' | 'validating' | 'ready' | 'failed'; user_id: string; groups?: PricingGroup[]; error?: string }
 export interface Catalog {
+  pricing_source?: string
   group: PricingGroup
   model_price_group?: ModelPriceGroup
   models: Price[]

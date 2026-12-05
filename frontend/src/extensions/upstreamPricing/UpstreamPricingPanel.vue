@@ -69,6 +69,7 @@
     </div>
 
     <div v-if="catalog" class="space-y-3">
+      <p v-if="catalog.pricing_source === 'builtin'" class="text-xs text-amber-700 dark:text-amber-400">价格来源：Sub2API 内置参考价格 × 上游分组倍率；上游未公布模型价格。</p>
       <p class="text-sm">{{ labels.supported }} {{ catalog.supported }} · {{ labels.unsupported }} {{ catalog.unsupported }} · {{ labels.multiplier }} {{ catalog.group.multiplier }}x</p>
       <p v-if="catalog.model_price_group" class="text-xs text-gray-500">{{ labels.modelPriceGroup }} · {{ catalog.model_price_group.name }}</p>
       <p class="text-xs text-gray-500">{{ labels.unit }} · {{ labels.partial }}</p>
@@ -194,6 +195,12 @@ async function load() {
   if (!value.source.has_credential && !form.base_url) form.base_url = props.defaultBaseUrl || ''
   groups.value = form.group ? [{ name: form.group, id: form.group_id, multiplier: value.catalog?.group.multiplier || '' }] : []
   baseline.value = connection()
+  if (value.source.relay_account_id) {
+    try {
+      const savedGroups = await upstreamPricingAPI.groups(props.accountId, value.source.revision, { ...form }, controller.signal)
+      if (alive) groups.value = savedGroups
+    } catch { /* Keep the selected group available when the cached catalog cannot be read. */ }
+  }
 }
 async function run(action: () => Promise<void>) {
   if (busy.value) return
