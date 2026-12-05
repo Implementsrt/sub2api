@@ -9,10 +9,11 @@ import (
 // RelayRateGuard travels with one probe result; the repository locks and checks
 // this binding before publishing the result alongside the account credential CAS.
 type RelayRateGuard struct {
-	AccountID   int64
-	RelayID     int64
-	Revision    int64
-	RemoteKeyID string
+	AccountID      int64
+	RelayID        int64
+	Revision       int64
+	RemoteKeyID    string
+	KeyFingerprint string
 }
 type relayRateGuardKey struct{}
 
@@ -33,7 +34,7 @@ func (m *Manager) NewAPIKeyRate(ctx context.Context, accountID int64, apiKey str
 		return nil, nil, err
 	}
 	guard := &RelayRateGuard{AccountID: accountID, RelayID: relay.ID, Revision: relay.Revision}
-	if err := m.Store.DB.QueryRowContext(ctx, `SELECT remote_key_id FROM fork_relay_bindings WHERE account_id=$1 AND relay_id=$2`, accountID, relay.ID).Scan(&guard.RemoteKeyID); err != nil {
+	if err := m.Store.DB.QueryRowContext(ctx, `SELECT remote_key_id,key_fingerprint FROM fork_relay_bindings WHERE account_id=$1 AND relay_id=$2`, accountID, relay.ID).Scan(&guard.RemoteKeyID, &guard.KeyFingerprint); err != nil {
 		return nil, guard, err
 	}
 	c := relay.config()
@@ -41,7 +42,12 @@ func (m *Manager) NewAPIKeyRate(ctx context.Context, accountID int64, apiKey str
 	if err != nil {
 		return nil, guard, safeError("面板凭证无法解密")
 	}
-	key, err := m.Remote.findNewAPIKey(ctx, c, guard.RemoteKeyID, apiKey)
+	var key *RelayKey
+	if guard.RemoteKeyID != "" && guard.KeyFingerprint != "" {
+		key, err = m.Remote.confirmedNewAPIKey(ctx, c, guard.RemoteKeyID, apiKey, guard.KeyFingerprint)
+	} else {
+		key, err = m.Remote.findNewAPIKey(ctx, c, guard.RemoteKeyID, apiKey)
+	}
 	if err != nil {
 		return nil, guard, err
 	}

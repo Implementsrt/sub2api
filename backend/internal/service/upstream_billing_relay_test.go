@@ -2,7 +2,9 @@ package service
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"sync/atomic"
@@ -32,11 +34,13 @@ func TestRelayKeyRatesRunPeriodicallyWithoutMixingSiblingKeys(t *testing.T) {
 		var data any
 		switch r.URL.Path {
 		case "/api/token/11":
-			data = map[string]any{"id": 11, "group": "a"}
+			data = map[string]any{"id": 11, "group": "a", "key": "synt********key-a"}
 		case "/api/token/12":
 			data = map[string]any{"id": 12, "group": "b"}
 		case "/api/token/11/key":
-			data = map[string]any{"key": "synthetic-key-a"}
+			t.Error("user-confirmed masked Key must sync without reveal permission")
+			w.WriteHeader(http.StatusForbidden)
+			return
 		case "/api/token/12/key":
 			data = map[string]any{"key": "synthetic-key-b"}
 		case "/api/user/self/groups":
@@ -71,7 +75,11 @@ func TestRelayKeyRatesRunPeriodicallyWithoutMixingSiblingKeys(t *testing.T) {
 		for i, id := range []int64{7, 8} {
 			mock.ExpectQuery("SELECT relay_id FROM fork_relay_bindings").WithArgs(id).WillReturnRows(sqlmock.NewRows([]string{"relay_id"}).AddRow(1))
 			mock.ExpectQuery("SELECT id,name,provider").WithArgs(int64(1)).WillReturnRows(sqlmock.NewRows([]string{"id", "name", "provider", "base_url", "user_id", "credential", "recharge_url", "pinned", "sort_order", "low_balance", "revision", "wallet_balance", "wallet_checked_at", "wallet_attempt_at", "wallet_error", "next_wallet_at", "wallet_force"}).AddRow(1, "login", "newapi", server.URL, "42", "synthetic-panel", "", true, 0, "5", 1, nil, nil, nil, "", now, false))
-			mock.ExpectQuery("SELECT remote_key_id FROM fork_relay_bindings").WithArgs(id, int64(1)).WillReturnRows(sqlmock.NewRows([]string{"remote_key_id"}).AddRow([]string{"11", "12"}[i]))
+			fingerprint := ""
+			if id == 7 {
+				fingerprint = fmt.Sprintf("%x", sha256.Sum256([]byte("synthetic-key-a")))
+			}
+			mock.ExpectQuery("SELECT remote_key_id,key_fingerprint FROM fork_relay_bindings").WithArgs(id, int64(1)).WillReturnRows(sqlmock.NewRows([]string{"remote_key_id", "key_fingerprint"}).AddRow([]string{"11", "12"}[i], fingerprint))
 		}
 	}
 	expectCycle()

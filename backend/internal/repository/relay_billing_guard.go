@@ -17,7 +17,7 @@ func (r *accountRepository) lockRelayBillingGuard(ctx context.Context, accountID
 	if guard.AccountID != accountID {
 		return service.ErrUpstreamBillingProbeIdentityChanged
 	}
-	rows, err := clientFromContext(ctx, r.client).QueryContext(ctx, `SELECT r.revision, b.remote_key_id
+	rows, err := clientFromContext(ctx, r.client).QueryContext(ctx, `SELECT r.revision, b.remote_key_id, b.key_fingerprint
  FROM fork_relay_bindings b JOIN fork_relay_accounts r ON r.id=b.relay_id AND r.archived_at IS NULL
  WHERE b.account_id=$1 AND r.id=$2 FOR SHARE OF b,r`, accountID, guard.RelayID)
 	if err != nil {
@@ -31,11 +31,11 @@ func (r *accountRepository) lockRelayBillingGuard(ctx context.Context, accountID
 		return service.ErrUpstreamBillingProbeIdentityChanged
 	}
 	var revision int64
-	var remoteKeyID string
-	if err := rows.Scan(&revision, &remoteKeyID); err != nil {
+	var remoteKeyID, keyFingerprint string
+	if err := rows.Scan(&revision, &remoteKeyID, &keyFingerprint); err != nil {
 		return err
 	}
-	if revision != guard.Revision || remoteKeyID != guard.RemoteKeyID {
+	if revision != guard.Revision || remoteKeyID != guard.RemoteKeyID || keyFingerprint != guard.KeyFingerprint {
 		return service.ErrUpstreamBillingProbeIdentityChanged
 	}
 	return rows.Err()

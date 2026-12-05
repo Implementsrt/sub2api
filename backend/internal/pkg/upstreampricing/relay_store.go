@@ -234,6 +234,14 @@ func (m *Manager) SaveRelay(ctx context.Context, v RelayAccount) (*RelayAccount,
 }
 
 func (m *Manager) BindRelay(ctx context.Context, relayID, accountID int64, remoteKeyID string) error {
+	return m.bindRelay(ctx, relayID, accountID, remoteKeyID, "")
+}
+
+func (m *Manager) BindRelayKey(ctx context.Context, relayID, accountID int64, remoteKeyID, confirmedKey string) error {
+	return m.bindRelay(ctx, relayID, accountID, remoteKeyID, relayKeyFingerprint(confirmedKey))
+}
+
+func (m *Manager) bindRelay(ctx context.Context, relayID, accountID int64, remoteKeyID, keyFingerprint string) error {
 	tx, err := m.Store.DB.BeginTx(ctx, nil)
 	if err != nil {
 		return err
@@ -251,10 +259,11 @@ func (m *Manager) BindRelay(ctx context.Context, relayID, accountID int64, remot
 		return err
 	}
 	// Binding itself changes neither inference credentials nor applied prices.
-	_, err = tx.ExecContext(ctx, `INSERT INTO fork_relay_bindings(account_id,relay_id,remote_key_id) VALUES($1,$2,$3)
+	_, err = tx.ExecContext(ctx, `INSERT INTO fork_relay_bindings(account_id,relay_id,remote_key_id,key_fingerprint) VALUES($1,$2,$3,$4)
  ON CONFLICT(account_id) DO UPDATE SET relay_id=EXCLUDED.relay_id,
+	key_fingerprint=CASE WHEN fork_relay_bindings.relay_id=EXCLUDED.relay_id AND EXCLUDED.remote_key_id='' THEN fork_relay_bindings.key_fingerprint ELSE EXCLUDED.key_fingerprint END,
  remote_key_id=CASE WHEN fork_relay_bindings.relay_id=EXCLUDED.relay_id AND EXCLUDED.remote_key_id='' THEN fork_relay_bindings.remote_key_id ELSE EXCLUDED.remote_key_id END,
- created_at=clock_timestamp()`, accountID, relayID, remoteKeyID)
+ created_at=clock_timestamp()`, accountID, relayID, remoteKeyID, keyFingerprint)
 	if err != nil {
 		return err
 	}

@@ -12,7 +12,7 @@ export interface RelayForm {
   name: string; provider: 'newapi' | 'sub2api'; base_url: string; user_id: string; token: string
   recharge_url: string; pinned: boolean; sort_order: number; low_balance: string; revision: number
 }
-export interface RelayKey { id: string; name: string; group: string; group_id: string; status: string }
+export interface RelayKey { id: string; name: string; group: string; group_id: string; status: string; key_hint?: string; key_format?: 'missing' | 'masked' | 'full' }
 export interface RelayKeyPage { items: RelayKey[]; page: number; total: number }
 const path = (id: number) => `/admin/relay-accounts/${id}`
 export const relayAPI = {
@@ -20,10 +20,10 @@ export const relayAPI = {
   async save(id: number, form: RelayForm) { return (await apiClient.request<RelayAccount>({ method: id ? 'PUT' : 'POST', url: id ? path(id) : '/admin/relay-accounts', data: form })).data },
   async keys(id: number, page: number, signal?: AbortSignal) { return (await apiClient.get<RelayKeyPage>(`${path(id)}/keys`, { params: { page }, signal, timeout: 25000 })).data },
   async reveal(id: number, key: string, signal?: AbortSignal) { return (await apiClient.post<{ key: string }>(`${path(id)}/keys/${encodeURIComponent(key)}/reveal`, undefined, { signal, timeout: 25000 })).data.key },
-  async importKey(id: number, key: string, form: { name: string; platform: string; base_url: string; group_ids: number[]; concurrency: number; rate_multiplier: number; rate_sync_enabled: boolean }) {
+  async importKey(id: number, key: string, form: { name: string; platform: string; base_url: string; group_ids: number[]; concurrency: number; rate_multiplier: number; rate_sync_enabled: boolean; api_key?: string }) {
     return (await apiClient.post<{ account_id: number; existing: boolean }>(`${path(id)}/keys/${encodeURIComponent(key)}/import`, form, { timeout: 60000 })).data
   },
-  async bind(id: number, account: number) { await apiClient.post(`${path(id)}/bindings`, { account_id: account }) },
+  async bind(id: number, account: number, remoteKey?: string) { await apiClient.post(`${path(id)}/bindings`, { account_id: account, ...(remoteKey ? { remote_key_id: remoteKey } : {}) }) },
   async unbind(id: number, account: number) { await apiClient.delete(`${path(id)}/bindings/${account}`) },
   async refresh(id: number) { return (await apiClient.post<RelayAccount>(`${path(id)}/refresh-wallet`, undefined, { timeout: 45000 })).data },
   async archive(id: number, revision: number) { await apiClient.post(`${path(id)}/archive`, { revision }) },

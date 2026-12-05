@@ -38,16 +38,23 @@ func TestRelayImportKeepsMultiplierOnKeyAccount(t *testing.T) {
 		if platform == "claude" {
 			canonicalPlatform = "anthropic"
 		}
-		for _, rate := range []string{"0", "0.25", "null", "-1"} {
-			t.Run(platform+"/"+rate, func(t *testing.T) {
+		for _, scenario := range []struct{ rate, key string }{{"0", ""}, {"0.25", ""}, {"null", ""}, {"-1", ""}, {"0.25", "sk-synthetic-call-key"}} {
+			rate := scenario.rate
+			t.Run(platform+"/"+rate+"/"+scenario.key, func(t *testing.T) {
 				db, mock, err := sqlmock.New()
 				require.NoError(t, err)
 				defer db.Close()
 				remoteCalls := 0
 				remote := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 					remoteCalls++
-					require.Equal(t, "/api/token/13/key", r.URL.Path)
 					require.Equal(t, "Bearer synthetic-panel", r.Header.Get("Authorization"))
+					if scenario.key != "" {
+						require.Equal(t, "/api/token/13", r.URL.Path)
+						require.Equal(t, http.MethodGet, r.Method)
+						_, _ = w.Write([]byte(`{"data":{"id":13,"key":"synt********key"}}`))
+						return
+					}
+					require.Equal(t, "/api/token/13/key", r.URL.Path)
 					_, _ = w.Write([]byte(`{"data":{"key":"synthetic-call-key"}}`))
 				}))
 				defer remote.Close()
@@ -65,13 +72,13 @@ func TestRelayImportKeepsMultiplierOnKeyAccount(t *testing.T) {
 					mock.ExpectQuery("SELECT id FROM fork_relay_accounts").WithArgs(int64(1)).WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(1))
 					mock.ExpectExec("SELECT pg_advisory_xact_lock").WithArgs(int64(-9)).WillReturnResult(sqlmock.NewResult(0, 1))
 					mock.ExpectQuery("SELECT type, platform, credentials FROM accounts").WithArgs(int64(9)).WillReturnRows(sqlmock.NewRows([]string{"type", "platform", "credentials"}).AddRow("apikey", canonicalPlatform, []byte(`{"api_key":"sk-synthetic-call-key","base_url":"https://inference.example.com"}`)))
-					mock.ExpectExec("INSERT INTO fork_relay_bindings").WithArgs(int64(9), int64(1), "13").WillReturnResult(sqlmock.NewResult(0, 1))
+					mock.ExpectExec("INSERT INTO fork_relay_bindings").WithArgs(int64(9), int64(1), "13", sqlmock.AnyArg()).WillReturnResult(sqlmock.NewResult(0, 1))
 					mock.ExpectExec("INSERT INTO fork_upstream_pricing_sources").WillReturnResult(sqlmock.NewResult(0, 1))
 					mock.ExpectExec("UPDATE fork_relay_accounts SET next_wallet_at").WithArgs(int64(1)).WillReturnResult(sqlmock.NewResult(0, 1))
 					mock.ExpectCommit()
 					mock.ExpectCommit()
 				}
-				body := `{"name":"Key C","platform":"` + platform + `","base_url":"https://inference.example.com","concurrency":3,"group_ids":[],"rate_multiplier":` + rate + `}`
+				body := `{"name":"Key C","platform":"` + platform + `","base_url":"https://inference.example.com","concurrency":3,"group_ids":[],"rate_multiplier":` + rate + `,"api_key":"` + scenario.key + `"}`
 				w := httptest.NewRecorder()
 				c, _ := gin.CreateTestContext(w)
 				c.Params = gin.Params{{Key: "relayId", Value: "1"}, {Key: "keyId", Value: "13"}}

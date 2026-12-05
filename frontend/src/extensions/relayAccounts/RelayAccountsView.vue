@@ -55,6 +55,7 @@
               <form v-if="importKey" class="space-y-4 rounded-lg border border-gray-200 p-4 dark:border-dark-600" @submit.prevent="doImport">
                 <h3 class="font-medium">将 {{ importKey.name || `#${importKey.id}` }} 添加为本地账号</h3>
                 <fieldset :disabled="busy" class="grid gap-3 sm:grid-cols-2">
+				  <label class="text-sm sm:col-span-2">完整调用 Key（可补充）<input v-model.trim="importForm.api_key" class="input mt-1" type="password" autocomplete="new-password" maxlength="16384" placeholder="站点只能返回脱敏值或无权读取完整 Key 时，在此粘贴" /><span v-if="importKey.key_hint" class="mt-1 block text-xs text-gray-500">站点返回：{{ importKey.key_hint }}</span><span class="mt-1 block text-xs text-gray-500">留空则尝试从站点读取；填写后与所选上游 Key 关联，完整值仅保存在 sub2api 调用账号中，倍率按该 Key 定时同步。</span></label>
                   <label class="text-sm">账号名称<input v-model.trim="importForm.name" class="input mt-1" required maxlength="120" /></label>
                   <label class="text-sm">调用平台<select v-model="importForm.platform" class="input mt-1"><option value="openai">OpenAI</option><option value="anthropic">Claude</option><option value="gemini">Gemini</option></select></label>
                   <label class="text-sm">API Base URL<input v-model.trim="importForm.base_url" class="input mt-1" type="url" required /></label>
@@ -64,13 +65,14 @@
                   <label class="text-sm sm:col-span-2">加入本地分组<select v-model="importForm.group_ids" class="input mt-1 min-h-24" multiple><option v-for="group in localGroups.filter(g => g.platform === importForm.platform)" :key="group.id" :value="group.id">{{ group.name }}</option></select></label>
                 </fieldset>
                 <p class="text-xs text-gray-500">默认开启倍率定时同步，按此 Key 的实际分组更新账号统计倍率，失败保留上次值；上方倍率用于首次同步前。同步间隔沿用账号页的全局设置，与钱包的 5 分钟周期分别运行。重复导入保留已有账号配置。</p>
-                <div class="flex gap-2"><button class="btn btn-primary" :disabled="busy">导入并绑定</button><button type="button" class="btn btn-secondary" :disabled="busy" @click="importKey = null">取消</button></div>
+                <div class="flex gap-2"><button class="btn btn-primary" :disabled="busy">导入并绑定</button><button type="button" class="btn btn-secondary" :disabled="busy" @click="cancelImport">取消</button></div>
               </form>
             </div>
             <div v-if="tab === 'bindings'" class="card space-y-4 p-5">
               <p class="text-sm text-gray-500">这里关联的是 sub2api 中使用具体 Key 的调用账号。每个账号独立配置分组、统计倍率和上游定价，中转站仅提供登录凭证与共享钱包。</p>
               <div class="flex flex-wrap gap-2"><input v-model.trim="accountSearch" class="input max-w-xs" placeholder="搜索已有账号名称" @keyup.enter="loadLocalAccounts" /><button class="btn btn-secondary" :disabled="busy" @click="loadLocalAccounts">搜索</button></div>
               <div class="flex gap-2"><select v-model.number="bindingAccount" class="input"><option :value="0">选择已有 API Key 账号</option><option v-for="account in localAccounts" :key="account.id" :value="account.id">{{ account.name }} · {{ account.platform }}{{ bindingOwner(account.id) ? ` · 当前绑定 ${bindingOwner(account.id)}` : '' }}</option></select><button class="btn btn-primary shrink-0" :disabled="busy || !bindingAccount" @click="bindAccount">绑定</button></div>
+			  <label class="block text-sm">对应的上游 Key<select v-model="bindingKey" class="input mt-1"><option value="">自动识别（需要站点允许读取完整 Key）</option><option v-for="key in keys.items" :key="key.id" :value="key.id">{{ key.name || `#${key.id}` }} · {{ key.key_hint || key.group || key.id }}</option></select></label><div class="flex items-center gap-3"><button class="btn btn-secondary" :disabled="busy || keysLoading" @click="loadKeys">读取上游 Key 列表</button><p class="text-xs text-gray-500">已有账号已保存完整 Key 时，选择对应的上游 Key 即可确认关联，无需再次填写。</p></div><p v-if="keysError" role="alert" class="text-sm text-amber-700">{{ keysError }}</p><div v-if="keys.total > 50" class="flex gap-3"><button class="btn btn-secondary" :disabled="keys.page <= 1 || keysLoading" @click="keyPage(-1)">上一页</button><span>{{ keys.page }} / {{ Math.ceil(keys.total / 50) }}</span><button class="btn btn-secondary" :disabled="keys.page * 50 >= keys.total || keysLoading" @click="keyPage(1)">下一页</button></div>
               <ul class="divide-y dark:divide-dark-600"><li v-for="binding in current.bindings" :key="binding.account_id" class="flex items-center justify-between gap-3 py-3 text-sm"><span>{{ binding.name }} · {{ binding.platform }}</span><div class="flex gap-3"><router-link class="text-primary-600 underline" :to="accountSettingsLink(binding.account_id)">账号设置 / 倍率</router-link><button class="text-amber-700 underline" :disabled="busy" @click="unbindAccount(binding.account_id)">解除绑定</button></div></li></ul>
               <p v-if="!current.bindings.length" class="text-sm text-gray-500">尚未绑定本地账号。</p>
             </div>
@@ -118,11 +120,12 @@ const keysLoading = ref(false)
 const keysLoaded = ref(false)
 const keysError = ref('')
 const importKey = ref<RelayKey | null>(null)
-const importForm = reactive({ name: '', platform: 'openai', base_url: '', concurrency: 3, rate_multiplier: 1, rate_sync_enabled: true, group_ids: [] as number[] })
+const importForm = reactive({ name: '', platform: 'openai', base_url: '', concurrency: 3, rate_multiplier: 1, rate_sync_enabled: true, api_key: '', group_ids: [] as number[] })
 const localGroups = ref<AdminGroup[]>([])
 const localAccounts = ref<AccountListItem[]>([])
 const accountSearch = ref('')
 const bindingAccount = ref(0)
+const bindingKey = ref('')
 const revealed = ref<{ name: string; value: string } | null>(null)
 let secretTimer: ReturnType<typeof setTimeout> | undefined
 let secretGeneration = 0
@@ -132,7 +135,8 @@ let keyController: AbortController | undefined
 const controller = new AbortController()
 const date = (value: string | null) => value ? new Date(value).toLocaleString() : '尚无'
 function clearSecret() { secretGeneration++; revealed.value = null; if (secretTimer) clearTimeout(secretTimer) }
-function resetDetails() { keyGeneration++; keyController?.abort(); keysLoading.value = false; keysLoaded.value = false; keys.value = { items: [], page: 1, total: 0 }; keysError.value = ''; importKey.value = null; clearSecret() }
+function cancelImport() { importForm.api_key = ''; importKey.value = null }
+function resetDetails() { keyGeneration++; keyController?.abort(); keysLoading.value = false; keysLoaded.value = false; keys.value = { items: [], page: 1, total: 0 }; keysError.value = ''; bindingKey.value = ''; cancelImport(); clearSecret() }
 async function reload() {
   loading.value = true
   try {
@@ -158,7 +162,7 @@ function newRelay() { selectedId.value = 0; editing.value = true; Object.assign(
 function selectRelay(value: RelayAccount) { selectedId.value = value.id; editing.value = false; resetDetails() }
 function editRelay() { if (current.value) { Object.assign(form, blank(), current.value, { token: '' }); editing.value = true } }
 function saveRelay() { return run(async () => { const result = await relayAPI.save(selectedId.value, { ...form }); if (!alive) return; form.token = ''; selectedId.value = result.id; editing.value = false; await reload(); notice.value = '中转站账号已保存' }) }
-function switchTab(value: string) { clearSecret(); importKey.value = null; tab.value = value; if (value === 'bindings') void loadLocalAccounts() }
+function switchTab(value: string) { clearSecret(); cancelImport(); tab.value = value; if (value === 'bindings') void loadLocalAccounts() }
 async function loadKeys() {
   if (!current.value || keysLoading.value) return
   const id = current.value.id; const generation = ++keyGeneration
@@ -179,19 +183,19 @@ async function copySecret() { if (!revealed.value) return; try { await navigator
 const imported = (key: RelayKey) => current.value?.bindings.some(b => b.remote_key_id === key.id)
 async function prepareImport(key: RelayKey) {
   clearSecret(); importKey.value = key
-  Object.assign(importForm, { name: `${current.value?.name} · ${key.name || key.id}`.slice(0, 120), base_url: current.value?.base_url || '', rate_multiplier: 1, rate_sync_enabled: true, group_ids: [] })
+  Object.assign(importForm, { name: `${current.value?.name} · ${key.name || key.id}`.slice(0, 120), base_url: current.value?.base_url || '', rate_multiplier: 1, rate_sync_enabled: true, api_key: '', group_ids: [] })
   try { localGroups.value = await groupsAPI.getAll() } catch { error.value = '本地分组读取失败，可稍后重试' }
 }
 function doImport() { return run(async () => {
   if (!importKey.value) return
   const value = await relayAPI.importKey(selectedId.value, importKey.value.id, { ...importForm })
   if (!alive) return
-  importKey.value = null
+  cancelImport()
   await router.push(accountSettingsLink(value.account_id))
 }) }
 async function loadLocalAccounts() { try { const value = await accountsAPI.list(1, 100, { type: 'apikey', search: accountSearch.value, lite: 'true' }, { signal: controller.signal }); if (alive) localAccounts.value = value.items } catch (e) { if (alive) error.value = (e as Error).message || '本地账号读取失败' } }
 function bindingOwner(account: number) { return relays.value.find(r => r.bindings.some(b => b.account_id === account))?.name }
-function bindAccount() { return run(async () => { await relayAPI.bind(selectedId.value, bindingAccount.value); bindingAccount.value = 0; await reload(); notice.value = '关联已保存，点击“账号设置 / 倍率”配置具体 Key 账号' }) }
+function bindAccount() { return run(async () => { if (bindingKey.value) await relayAPI.bind(selectedId.value, bindingAccount.value, bindingKey.value); else await relayAPI.bind(selectedId.value, bindingAccount.value); bindingAccount.value = 0; bindingKey.value = ''; await reload(); notice.value = '关联已保存，已开启 Key 倍率定时同步；点击“账号设置 / 倍率”配置具体 Key 账号' }) }
 function unbindAccount(id: number) { return run(async () => { await relayAPI.unbind(selectedId.value, id); await reload() }) }
 function refreshWallet() { return run(async () => { try { await relayAPI.refresh(selectedId.value); notice.value = '余额已更新' } finally { await reload() } }) }
 function archiveRelay() { return run(async () => { if (!current.value) return; await relayAPI.archive(current.value.id, current.value.revision); selectedId.value = 0; resetDetails(); await reload(); notice.value = '中转站账号已归档' }) }
@@ -202,5 +206,5 @@ onMounted(async () => {
   await reload(); if (tab.value === 'bindings') void loadLocalAccounts()
 })
 const timer = setInterval(() => { if (!busy.value && !editing.value && !document.hidden) void reload() }, 60000)
-onBeforeUnmount(() => { alive = false; controller.abort(); keyController?.abort(); clearInterval(timer); clearSecret() })
+onBeforeUnmount(() => { alive = false; controller.abort(); keyController?.abort(); clearInterval(timer); cancelImport(); clearSecret() })
 </script>

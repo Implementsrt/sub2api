@@ -132,14 +132,31 @@ func (h *AccountHandler) BindRelayAccount(pricing *UpstreamPricingHandler) gin.H
 			return
 		}
 		var body struct {
-			AccountID int64 `json:"account_id"`
+			AccountID   int64  `json:"account_id"`
+			RemoteKeyID string `json:"remote_key_id"`
 		}
 		if c.ShouldBindJSON(&body) != nil || body.AccountID <= 0 {
 			response.BadRequest(c, "请选择已有 API Key 账号")
 			return
 		}
-		if err := pricing.pricing.BindRelay(c.Request.Context(), id, body.AccountID, ""); err != nil {
-			pricingError(c, err)
+		var bindErr error
+		if body.RemoteKeyID != "" {
+			account, err := h.adminService.GetAccount(c.Request.Context(), body.AccountID)
+			if err != nil {
+				response.ErrorFrom(c, err)
+				return
+			}
+			key, err := pricing.pricing.ResolveRelayKey(c.Request.Context(), id, body.RemoteKeyID, account.GetCredential("api_key"))
+			if err != nil {
+				pricingError(c, err)
+				return
+			}
+			bindErr = pricing.pricing.BindRelayKey(c.Request.Context(), id, body.AccountID, body.RemoteKeyID, key)
+		} else {
+			bindErr = pricing.pricing.BindRelay(c.Request.Context(), id, body.AccountID, "")
+		}
+		if bindErr != nil {
+			pricingError(c, bindErr)
 			return
 		}
 		enabled := true
@@ -201,6 +218,7 @@ func (h *AccountHandler) ImportRelayKey(pricing *UpstreamPricingHandler) gin.Han
 			Concurrency     int      `json:"concurrency"`
 			RateMultiplier  *float64 `json:"rate_multiplier"`
 			RateSyncEnabled *bool    `json:"rate_sync_enabled"`
+			APIKey          string   `json:"api_key"`
 		}
 		if c.ShouldBindJSON(&body) != nil || strings.TrimSpace(body.Name) == "" || len([]rune(body.Name)) > 120 {
 			response.BadRequest(c, "请填写有效的本地账号名称")
@@ -254,7 +272,7 @@ func (h *AccountHandler) ImportRelayKey(pricing *UpstreamPricingHandler) gin.Han
 			pricingError(c, err)
 			return
 		}
-		key, err := pricing.pricing.RelayKeySecret(c.Request.Context(), id, keyID)
+		key, err := pricing.pricing.ResolveRelayKey(c.Request.Context(), id, keyID, body.APIKey)
 		if err != nil {
 			pricingError(c, err)
 			return
@@ -270,7 +288,7 @@ func (h *AccountHandler) ImportRelayKey(pricing *UpstreamPricingHandler) gin.Han
 			response.ErrorFrom(c, err)
 			return
 		}
-		if err = pricing.pricing.BindRelay(c.Request.Context(), id, account.ID, keyID); err != nil {
+		if err = pricing.pricing.BindRelayKey(c.Request.Context(), id, account.ID, keyID, key); err != nil {
 			response.Error(c, 409, "本地账号已创建（ID "+strconv.FormatInt(account.ID, 10)+"），绑定失败；请在已有账号中绑定，避免重复创建")
 			return
 		}

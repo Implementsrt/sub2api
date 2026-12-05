@@ -9,7 +9,7 @@ import type { RelayAccount } from './api'
 
 const api = vi.hoisted(() => ({ list: vi.fn(), keys: vi.fn(), importKey: vi.fn(), bind: vi.fn(), unbind: vi.fn(), save: vi.fn(), getById: vi.fn(), getGroups: vi.fn() }))
 vi.mock('./api', async importOriginal => ({ ...await importOriginal<typeof import('./api')>(), relayAPI: api }))
-vi.mock('@/api/admin/accounts', async importOriginal => ({ ...await importOriginal<typeof import('@/api/admin/accounts')>(), getById: api.getById, list: vi.fn().mockResolvedValue({ items: [] }) }))
+vi.mock('@/api/admin/accounts', async importOriginal => ({ ...await importOriginal<typeof import('@/api/admin/accounts')>(), getById: api.getById, list: vi.fn().mockResolvedValue({ items: [{ id: 9, name: '已保存完整 Key', platform: 'openai' }] }) }))
 vi.mock('@/api/admin/groups', async importOriginal => ({ ...await importOriginal<typeof import('@/api/admin/groups')>(), getAll: api.getGroups }))
 
 const relay: RelayAccount = {
@@ -34,6 +34,38 @@ beforeEach(() => {
 })
 
 describe('station logins and per-Key account settings', () => {
+	it('lets users supplement a masked Key and clears it when switching stations', async () => {
+		api.keys.mockResolvedValue({ items: [{ id: '13', name: 'Key C', group: 'discount', group_id: '', status: 'active', key_hint: 'abcd********wxyz', key_format: 'masked' }], total: 1, page: 1 })
+		const router = await routerAt('/admin/relay-accounts')
+		const wrapper = mount(RelayAccountsView, { global: { plugins: [router], stubs: { AppLayout: { template: '<div><slot /></div>' } } } })
+		await flushPromises()
+		await button(wrapper, '读取 Key').trigger('click'); await flushPromises()
+		await button(wrapper, '添加为账号').trigger('click'); await flushPromises()
+		expect(wrapper.text()).toContain('abcd********wxyz')
+		await wrapper.get('input[type="password"]').setValue('sk-abcd-synthetic-wxyz')
+		await wrapper.get('form').trigger('submit'); await flushPromises()
+		expect(api.importKey).toHaveBeenCalledWith(1, '13', expect.objectContaining({ api_key: 'sk-abcd-synthetic-wxyz' }))
+		expect(wrapper.find('input[type="password"]').exists()).toBe(false)
+		await button(wrapper, '添加为账号').trigger('click'); await flushPromises()
+		expect((wrapper.get('input[type="password"]').element as HTMLInputElement).value).toBe('')
+		await wrapper.get('input[type="password"]').setValue('sk-abcd-another-wxyz')
+		await wrapper.findAll('aside button')[1]!.trigger('click'); await flushPromises()
+		expect(wrapper.find('input[type="password"]').exists()).toBe(false)
+		wrapper.unmount()
+	})
+
+	it('confirms a selected remote Key using an existing account credential', async () => {
+		const router = await routerAt('/admin/relay-accounts?tab=bindings')
+		const wrapper = mount(RelayAccountsView, { global: { plugins: [router], stubs: { AppLayout: { template: '<div><slot /></div>' } } } })
+		await flushPromises()
+		await button(wrapper, '读取上游 Key 列表').trigger('click'); await flushPromises()
+		const selects = wrapper.findAll('select')
+		await selects[0]!.setValue(9)
+		await selects[1]!.setValue('13')
+		await button(wrapper, '绑定').trigger('click'); await flushPromises()
+		expect(api.bind).toHaveBeenCalledWith(1, 9, '13')
+		wrapper.unmount()
+	})
   it('imports a Key with its own zero multiplier and opens the normal account editor', async () => {
     const router = await routerAt('/admin/relay-accounts')
     const wrapper = mount(RelayAccountsView, { global: { plugins: [router], stubs: { AppLayout: { template: '<div><slot /></div>' } } } })
