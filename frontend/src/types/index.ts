@@ -1093,6 +1093,10 @@ export interface TempUnschedulableStatus {
 }
 
 export interface UpstreamBillingData {
+
+  // Fork: a verified per-Key group read through a shared station login.
+  relay_provider?: 'newapi'
+  group_name?: string
   object: 'sub2api.key_billing'
   schema_version: 1
   billing_scope: 'token'

@@ -9,11 +9,12 @@ import (
 )
 
 type RelayKey struct {
-	ID      string `json:"id"`
-	Name    string `json:"name"`
-	Group   string `json:"group"`
-	GroupID string `json:"group_id"`
-	Status  string `json:"status"`
+	ID        string `json:"id"`
+	Name      string `json:"name"`
+	Group     string `json:"group"`
+	GroupID   string `json:"group_id"`
+	Status    string `json:"status"`
+	maskedKey string
 }
 type RelayKeys struct {
 	Items []RelayKey `json:"items"`
@@ -80,7 +81,7 @@ func (r *Remote) relayKeys(ctx context.Context, c Config, page int) (*RelayKeys,
 		if nested, ok := raw["group"].(map[string]any); ok {
 			group = stringValue(nested["name"])
 		}
-		result.Items = append(result.Items, RelayKey{ID: id, Name: cleanRelayText(stringValue(raw["name"])), Group: cleanRelayText(group), GroupID: groupID, Status: cleanRelayText(stringValue(raw["status"]))})
+		result.Items = append(result.Items, RelayKey{ID: id, Name: cleanRelayText(stringValue(raw["name"])), Group: cleanRelayText(group), GroupID: groupID, Status: cleanRelayText(stringValue(raw["status"])), maskedKey: stringValue(raw["key"])})
 	}
 	return result, nil
 }

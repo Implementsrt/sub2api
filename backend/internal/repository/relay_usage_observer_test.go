@@ -32,3 +32,16 @@ func TestRelayUsageObservedBeforeUpstreamResponse(t *testing.T) {
 		server.Close()
 	}
 }
+
+func TestRelayUsageSkipsPeriodicKeyMetadataQueries(t *testing.T) {
+	var observed int64
+	upstream := &httpUpstreamService{relayUsageObserver: func(id int64) { observed = id }}
+	req, err := http.NewRequest(http.MethodGet, "https://upstream.example/v1/sub2api/billing?include=group", nil)
+	require.NoError(t, err)
+	upstream.observeRelayCall(7, req)
+	require.Zero(t, observed)
+	req, err = http.NewRequest(http.MethodPost, "https://upstream.example/v1/responses", nil)
+	require.NoError(t, err)
+	upstream.observeRelayCall(7, req)
+	require.EqualValues(t, 7, observed)
+}

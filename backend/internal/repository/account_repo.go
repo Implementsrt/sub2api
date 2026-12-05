@@ -3026,6 +3026,9 @@ func (r *accountRepository) updateUpstreamBillingProbeSnapshotInTx(
 	rateMultiplier *float64,
 	group service.BillingGroupInfo,
 ) error {
+	if err := r.lockRelayBillingGuard(ctx, account.ID); err != nil {
+		return err
+	}
 	payload, err := json.Marshal(map[string]any{service.UpstreamBillingProbeExtraKey: snapshot})
 	if err != nil {
 		return err

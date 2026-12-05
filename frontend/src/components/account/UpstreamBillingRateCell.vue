@@ -1,5 +1,5 @@
 <template>
-  <div v-if="eligible && account.newapi_group_rate" class="flex h-6 min-w-[7rem] items-center gap-1">
+  <div v-if="eligible && account.newapi_group_rate && !hasRelayProbe" class="flex h-6 min-w-[7rem] items-center gap-1">
     <HelpTooltip class="-ml-1" width-class="w-max max-w-[calc(100vw-2rem)]">
       <template #trigger>
         <span class="cursor-help border-b border-dotted border-gray-300 font-mono text-sm font-medium text-gray-800 dark:border-dark-600 dark:text-gray-200" data-testid="upstream-billing-rate">
@@ -115,6 +115,7 @@ defineEmits<{
 }>()
 
 const { t } = useI18n()
+const hasRelayProbe = computed(() => props.account.extra?.upstream_billing_probe?.data?.relay_provider === 'newapi')
 const CLOCK_SKEW_TOLERANCE_MS = 5 * 60 * 1000
 // 探测资格已放宽到全部 API-key 平台（上游是 sub2api 即可应答）。
 const eligible = computed(() => props.account.type === 'apikey')

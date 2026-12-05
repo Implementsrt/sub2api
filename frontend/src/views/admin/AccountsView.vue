@@ -536,6 +536,7 @@ import type { SelectOption } from '@/components/common/Select.vue'
 import AccountStatusIndicator from '@/components/account/AccountStatusIndicator.vue'
 import AccountUsageCell from '@/components/account/AccountUsageCell.vue'
 import AccountWalletCell from '@/extensions/upstreamPricing/AccountWalletCell.vue'
+import { useLinkedAccountEditor } from '@/extensions/relayAccounts/accountEditor'
 import AccountTodayStatsCell from '@/components/account/AccountTodayStatsCell.vue'
 import AccountGroupsCell from '@/components/account/AccountGroupsCell.vue'
 import AccountCapacityCell from '@/components/account/AccountCapacityCell.vue'
@@ -655,6 +656,7 @@ const handleAccountsCreated = (): void => {
 }
 
 const edAcc = ref<Account | null>(null)
+useLinkedAccountEditor(account => { edAcc.value = account; showEdit.value = true }, () => appStore.showError(t('common.error')))
 const tempUnschedAcc = ref<Account | null>(null)
 const deletingAcc = ref<Account | null>(null)
 const creatingShadowAcc = ref<Account | null>(null)

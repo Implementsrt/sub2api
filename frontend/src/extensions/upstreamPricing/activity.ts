@@ -28,7 +28,7 @@ export function useUpstreamActivity(account: () => number, refresh: () => unknow
 
 export function walletDetails(state: ActivityState | null, failed: boolean) {
   if (failed) return '本机余额快照暂不可用'
-  if (!state?.configured) return '请在中转站账号管理中绑定当前账号，并配置上游定价'
+  if (!state?.configured) return '请在当前 Key 账号的“上游定价”中绑定中转站登录账号并配置分组'
   return [
     state.wallet_checked_at && `钱包更新时间：${new Date(state.wallet_checked_at).toLocaleString()}`,
     state.wallet_error,

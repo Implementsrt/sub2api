@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"math"
 	"strconv"
 	"strings"
 	"time"
@@ -124,23 +125,30 @@ func (h *UpstreamPricingHandler) RefreshRelayWallet(c *gin.Context) {
 	}
 	response.Success(c, v)
 }
-func (h *UpstreamPricingHandler) BindRelay(c *gin.Context) {
-	id, ok := h.relayID(c)
-	if !ok {
-		return
+func (h *AccountHandler) BindRelayAccount(pricing *UpstreamPricingHandler) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		id, ok := pricing.relayID(c)
+		if !ok {
+			return
+		}
+		var body struct {
+			AccountID int64 `json:"account_id"`
+		}
+		if c.ShouldBindJSON(&body) != nil || body.AccountID <= 0 {
+			response.BadRequest(c, "请选择已有 API Key 账号")
+			return
+		}
+		if err := pricing.pricing.BindRelay(c.Request.Context(), id, body.AccountID, ""); err != nil {
+			pricingError(c, err)
+			return
+		}
+		enabled := true
+		if _, err := h.adminService.UpdateAccount(c.Request.Context(), body.AccountID, &service.UpdateAccountInput{ProbeEnabled: &enabled, RateSyncEnabled: &enabled}); err != nil {
+			response.Error(c, 409, "中转站已关联，启用 Key 倍率同步失败；请在账号设置中开启倍率自动同步")
+			return
+		}
+		response.Success(c, gin.H{"saved": true})
 	}
-	var body struct {
-		AccountID int64 `json:"account_id"`
-	}
-	if c.ShouldBindJSON(&body) != nil || body.AccountID <= 0 {
-		response.BadRequest(c, "请选择已有 API Key 账号")
-		return
-	}
-	if err := h.pricing.BindRelay(c.Request.Context(), id, body.AccountID, ""); err != nil {
-		pricingError(c, err)
-		return
-	}
-	response.Success(c, gin.H{"saved": true})
 }
 func (h *UpstreamPricingHandler) UnbindRelay(c *gin.Context) {
 	id, ok := h.relayID(c)
@@ -186,11 +194,13 @@ func (h *AccountHandler) ImportRelayKey(pricing *UpstreamPricingHandler) gin.Han
 			return
 		}
 		var body struct {
-			Name        string  `json:"name"`
-			Platform    string  `json:"platform"`
-			BaseURL     string  `json:"base_url"`
-			GroupIDs    []int64 `json:"group_ids"`
-			Concurrency int     `json:"concurrency"`
+			Name            string   `json:"name"`
+			Platform        string   `json:"platform"`
+			BaseURL         string   `json:"base_url"`
+			GroupIDs        []int64  `json:"group_ids"`
+			Concurrency     int      `json:"concurrency"`
+			RateMultiplier  *float64 `json:"rate_multiplier"`
+			RateSyncEnabled *bool    `json:"rate_sync_enabled"`
 		}
 		if c.ShouldBindJSON(&body) != nil || strings.TrimSpace(body.Name) == "" || len([]rune(body.Name)) > 120 {
 			response.BadRequest(c, "请填写有效的本地账号名称")
@@ -198,6 +208,10 @@ func (h *AccountHandler) ImportRelayKey(pricing *UpstreamPricingHandler) gin.Han
 		}
 		if body.Platform != "openai" && body.Platform != "claude" && body.Platform != "gemini" {
 			response.BadRequest(c, "请选择 OpenAI、Claude 或 Gemini 平台")
+			return
+		}
+		if body.RateMultiplier != nil && (*body.RateMultiplier < 0 || math.IsNaN(*body.RateMultiplier) || math.IsInf(*body.RateMultiplier, 0)) {
+			response.BadRequest(c, "账号统计倍率必须是非负有限数值")
 			return
 		}
 		connection := upstreampricing.Config{Provider: "sub2api", BaseURL: body.BaseURL}
@@ -241,10 +255,12 @@ func (h *AccountHandler) ImportRelayKey(pricing *UpstreamPricingHandler) gin.Han
 			pricingError(c, err)
 			return
 		}
+		rateSync := body.RateSyncEnabled == nil || *body.RateSyncEnabled
 		account, err := h.adminService.CreateAccount(c.Request.Context(), &service.CreateAccountInput{
 			Name: strings.TrimSpace(body.Name), Platform: body.Platform, Type: "apikey",
 			Credentials: map[string]any{"api_key": key, "base_url": connection.BaseURL}, Concurrency: body.Concurrency,
-			Priority: 50, GroupIDs: body.GroupIDs, SkipDefaultGroupBind: len(body.GroupIDs) == 0,
+			Priority: 50, RateMultiplier: body.RateMultiplier, GroupIDs: body.GroupIDs, SkipDefaultGroupBind: len(body.GroupIDs) == 0,
+			ProbeEnabled: &rateSync, RateSyncEnabled: &rateSync,
 		})
 		if err != nil {
 			response.ErrorFrom(c, err)

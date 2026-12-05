@@ -24,6 +24,7 @@ import (
 	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/logger"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/tlsfingerprint"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/upstreampricing"
 	"github.com/google/uuid"
 	"github.com/tidwall/gjson"
 	"golang.org/x/sync/errgroup"
@@ -247,6 +248,7 @@ func normalizeUpstreamBillingProbeSettings(settings *UpstreamBillingProbeSetting
 type UpstreamBillingProbeService struct {
 	accountRepo        AccountRepository
 	accountTestService *AccountTestService
+	relayPricing       *upstreampricing.Manager
 	settingService     *SettingService
 
 	parentCtx    context.Context
@@ -305,8 +307,12 @@ func ProvideUpstreamBillingProbeService(
 	settingService *SettingService,
 	lockCache LeaderLockCache,
 	db *sql.DB,
+	pricing *UpstreamPricingService,
 ) *UpstreamBillingProbeService {
 	svc := NewUpstreamBillingProbeService(accountRepo, accountTestService, settingService)
+	if pricing != nil {
+		svc.relayPricing = pricing.Manager
+	}
 	svc.SetLeaderLock(lockCache, db)
 	svc.Start()
 	return svc
@@ -626,11 +632,15 @@ type upstreamBillingReply struct {
 	body       []byte
 	status     int
 	retryAfter time.Duration
+	relayGuard *upstreampricing.RelayRateGuard
 }
 
 var errBillingUnsupported = errors.New("unsupported")
 
 func (s *UpstreamBillingProbeService) fetchBilling(ctx context.Context, account *Account, includeGroup bool, now time.Time) (upstreamBillingReply, error) {
+	if reply, handled, err := s.fetchRelayBilling(ctx, account, now); handled {
+		return reply, err
+	}
 	var result upstreamBillingReply
 	if s.accountTestService == nil || s.accountTestService.httpUpstream == nil {
 		return result, errors.New("transport_unavailable")
@@ -789,6 +799,7 @@ func (s *UpstreamBillingProbeService) probeLoadedAccount(ctx context.Context, ac
 	groupSync, _ := account.Extra[UpstreamBillingGroupSyncEnabledExtraKey].(bool)
 	includeGroup := groupSync && upstreamBillingProbeEnabled(account)
 	reply, err := s.fetchBilling(ctx, account, includeGroup, now)
+	ctx = relayProbeContext(ctx, reply)
 	if errors.Is(err, ErrUpstreamBillingProbeIdentityChanged) {
 		return nil, err
 	}
@@ -798,6 +809,10 @@ func (s *UpstreamBillingProbeService) probeLoadedAccount(ctx context.Context, ac
 	data, err := parseUpstreamBillingProbeResponse(reply.body)
 	if err != nil {
 		return s.persistProbeFailure(ctx, account, intervalMinutes, now, reply.status, "invalid_response", reply.retryAfter)
+	}
+	if reply.relayGuard != nil {
+		data["relay_provider"] = "newapi"
+		data["group_name"] = upstreamBillingGroupInfo(reply.body).Name
 	}
 	snapshot := &UpstreamBillingProbeSnapshot{
 		Status:        UpstreamBillingProbeStatusOK,

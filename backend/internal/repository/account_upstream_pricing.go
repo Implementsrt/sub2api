@@ -29,6 +29,7 @@ func (r *accountRepository) activeNewAPIGroups(ctx context.Context, ids []int64)
 			AND v.account_fingerprint = s.account_fingerprint
 		JOIN accounts a ON a.id = s.account_id AND a.deleted_at IS NULL AND a.type = 'apikey'
 		WHERE s.config ->> 'provider' = 'newapi' AND ($1::bigint[] IS NULL OR a.id = ANY($1))
+			AND COALESCE(a.extra #>> '{upstream_billing_probe,data,relay_provider}', '') <> 'newapi'
 	`, pq.Array(ids))
 	if err != nil {
 		return nil, err

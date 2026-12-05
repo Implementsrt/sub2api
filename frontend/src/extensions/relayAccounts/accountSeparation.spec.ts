@@ -1,0 +1,94 @@
+import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { defineComponent } from 'vue'
+import { createMemoryHistory, createRouter } from 'vue-router'
+import RelayAccountsView from './RelayAccountsView.vue'
+import AccountUpstreamPricing from './AccountUpstreamPricing.vue'
+import { useLinkedAccountEditor } from './accountEditor'
+import type { RelayAccount } from './api'
+
+const api = vi.hoisted(() => ({ list: vi.fn(), keys: vi.fn(), importKey: vi.fn(), bind: vi.fn(), unbind: vi.fn(), save: vi.fn(), getById: vi.fn() }))
+vi.mock('./api', async importOriginal => ({ ...await importOriginal<typeof import('./api')>(), relayAPI: api }))
+vi.mock('@/api/admin/accounts', async importOriginal => ({ ...await importOriginal<typeof import('@/api/admin/accounts')>(), getById: api.getById, list: vi.fn().mockResolvedValue({ items: [] }) }))
+vi.mock('@/api/admin/groups', async importOriginal => ({ ...await importOriginal<typeof import('@/api/admin/groups')>(), getAll: vi.fn().mockResolvedValue([]) }))
+
+const relay: RelayAccount = {
+  id: 1, name: '测试站登录', provider: 'newapi', base_url: 'https://relay.example.com', user_id: '42',
+  recharge_url: '', pinned: true, sort_order: 0, low_balance: '5', revision: 1, has_credential: true,
+  wallet_balance: '12', wallet_checked_at: null, wallet_attempt_at: null, wallet_error: '', next_wallet_at: '',
+  bindings: [{ account_id: 7, name: 'Key A', platform: 'openai', remote_key_id: '11' }, { account_id: 8, name: 'Key B', platform: 'openai', remote_key_id: '12' }],
+}
+const PricingStub = defineComponent({ props: ['accountId'], emits: ['changed'], template: '<div data-pricing>{{ accountId }}</div>' })
+const button = (wrapper: VueWrapper, label: string) => wrapper.findAll('button').find(b => b.text() === label)!
+async function routerAt(path: string) {
+  const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/admin/relay-accounts', component: { template: '<div />' } }, { path: '/admin/accounts', component: { template: '<div />' } }] })
+  await router.push(path); await router.isReady(); return router
+}
+beforeEach(() => {
+  vi.clearAllMocks()
+  api.list.mockResolvedValue([relay, { ...relay, id: 2, name: '另一登录', bindings: [] }])
+  api.keys.mockResolvedValue({ items: [{ id: '13', name: 'Key C', group: 'discount', group_id: '', status: 'active' }], total: 1, page: 1 })
+  api.importKey.mockResolvedValue({ account_id: 9, existing: false })
+  api.bind.mockResolvedValue(undefined); api.unbind.mockResolvedValue(undefined)
+})
+
+describe('station logins and per-Key account settings', () => {
+  it('imports a Key with its own zero multiplier and opens the normal account editor', async () => {
+    const router = await routerAt('/admin/relay-accounts')
+    const wrapper = mount(RelayAccountsView, { global: { plugins: [router], stubs: { AppLayout: { template: '<div><slot /></div>' } } } })
+    await flushPromises()
+    expect(wrapper.get('nav').text()).not.toContain('上游定价')
+    await button(wrapper, '读取 Key').trigger('click'); await flushPromises()
+    await button(wrapper, '添加为账号').trigger('click'); await flushPromises()
+    const rate = wrapper.findAll('label').find(l => l.text().startsWith('账号统计倍率'))!.get('input')
+    await rate.setValue(0)
+    await wrapper.get('form').trigger('submit'); await flushPromises()
+    expect(api.importKey).toHaveBeenCalledWith(1, '13', expect.objectContaining({ rate_multiplier: 0, rate_sync_enabled: true }))
+    expect(router.currentRoute.value.path).toBe('/admin/accounts')
+    expect(router.currentRoute.value.query.edit_account).toBe('9')
+    expect(api.save).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it('links each associated Key to its own settings instead of station pricing', async () => {
+    const router = await routerAt('/admin/relay-accounts?tab=bindings')
+    const wrapper = mount(RelayAccountsView, { global: { plugins: [router], stubs: { AppLayout: { template: '<div><slot /></div>' } } } })
+    await flushPromises()
+    expect(wrapper.findAll('a').filter(a => a.text() === '账号设置 / 倍率').map(a => a.attributes('href'))).toEqual(['/admin/accounts?edit_account=7', '/admin/accounts?edit_account=8'])
+    wrapper.unmount()
+  })
+
+  it('keeps pricing separate for sibling Keys when one binding changes', async () => {
+    const router = await routerAt('/admin/accounts')
+    const options = { global: { plugins: [router], stubs: { UpstreamPricingPanel: PricingStub } } }
+    const first = mount(AccountUpstreamPricing, { props: { accountId: 7 }, ...options })
+    const second = mount(AccountUpstreamPricing, { props: { accountId: 8 }, ...options })
+    await flushPromises()
+    const secondPanel = second.getComponent(PricingStub).vm
+    expect(first.get('[data-pricing]').text()).toBe('7')
+    expect(second.get('[data-pricing]').text()).toBe('8')
+    await first.get('select').setValue(2)
+    await button(first, '保存绑定').trigger('click'); await flushPromises()
+    expect(api.bind).toHaveBeenCalledWith(2, 7)
+    expect(second.getComponent(PricingStub).vm).toBe(secondPanel)
+    await first.get('select').setValue(0)
+    await button(first, '保存绑定').trigger('click'); await flushPromises()
+    expect(api.unbind).toHaveBeenCalledWith(2, 7)
+    expect(first.find('[data-pricing]').exists()).toBe(false)
+    expect(second.get('[data-pricing]').text()).toBe('8')
+    first.unmount(); second.unmount()
+  })
+
+  it('opens the linked account once and preserves unrelated route filters', async () => {
+    const router = await routerAt('/admin/accounts?edit_account=8&platform=openai')
+    api.getById.mockResolvedValue({ id: 8, name: 'Key B', rate_multiplier: 0.25 })
+    const open = vi.fn(); const failed = vi.fn()
+    const host = defineComponent({ setup() { useLinkedAccountEditor(open, failed); return () => null } })
+    const wrapper = mount(host, { global: { plugins: [router] } }); await flushPromises()
+    expect(api.getById).toHaveBeenCalledWith(8)
+    expect(open).toHaveBeenCalledWith(expect.objectContaining({ id: 8, rate_multiplier: 0.25 }))
+    expect(router.currentRoute.value.query).toEqual({ platform: 'openai' })
+    expect(open).toHaveBeenCalledTimes(1); expect(failed).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+})

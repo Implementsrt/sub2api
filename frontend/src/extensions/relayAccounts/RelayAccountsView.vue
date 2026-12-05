@@ -2,7 +2,7 @@
   <AppLayout>
     <div class="space-y-5">
       <div class="flex flex-wrap items-center justify-between gap-3">
-        <div><h1 class="text-2xl font-semibold">中转站账号</h1><p class="mt-1 text-sm text-gray-500">统一管理站点登录、上游 Key、定价和钱包。相同站点的不同登录账号分别保存。</p></div>
+        <div><h1 class="text-2xl font-semibold">中转站账号</h1><p class="mt-1 text-sm text-gray-500">管理中转站登录、Key 和钱包。具体 Key 添加为 sub2api 账号后，分别配置分组、倍率和定价。</p></div>
         <div class="flex gap-2"><button class="btn btn-secondary" :disabled="busy" @click="reload">刷新列表</button><button class="btn btn-primary" :disabled="busy" @click="newRelay">添加中转站账号</button></div>
       </div>
       <p v-if="error" role="alert" class="rounded-lg bg-red-50 p-3 text-sm text-red-700 dark:bg-red-900/20 dark:text-red-300">{{ error }}</p>
@@ -12,7 +12,7 @@
           <button v-for="relay in relays" :key="relay.id" class="w-full rounded-xl border p-4 text-left transition-colors" :class="selectedId === relay.id ? 'border-primary-500 bg-primary-50 dark:bg-primary-900/20' : 'border-gray-200 bg-white dark:border-dark-600 dark:bg-dark-800'" :disabled="busy" @click="selectRelay(relay)">
             <span class="flex items-center justify-between gap-2"><span class="truncate font-medium">{{ relay.name }}</span><span class="shrink-0 tabular-nums" :class="walletLow(relay) ? 'text-red-600 dark:text-red-400' : ''">{{ walletLabel(relay) }}</span></span>
             <span class="mt-1 block truncate text-xs text-gray-500">{{ relay.base_url }}</span>
-            <span class="mt-2 block text-xs text-gray-500">{{ relay.bindings.length }} 个绑定账号 · {{ relay.pinned ? '顶部显示' : '顶部隐藏' }}</span>
+            <span class="mt-2 block text-xs text-gray-500">{{ relay.bindings.length }} 个关联 Key 账号 · {{ relay.pinned ? '顶部显示' : '顶部隐藏' }}</span>
             <span v-if="relay.wallet_error" class="mt-1 block text-xs text-amber-600">余额同步异常</span>
           </button>
           <p v-if="!relays.length && !loading" class="p-4 text-sm text-gray-500">暂无中转站账号，请先添加。</p>
@@ -59,24 +59,20 @@
                   <label class="text-sm">调用平台<select v-model="importForm.platform" class="input mt-1"><option value="openai">OpenAI</option><option value="claude">Claude</option><option value="gemini">Gemini</option></select></label>
                   <label class="text-sm">API Base URL<input v-model.trim="importForm.base_url" class="input mt-1" type="url" required /></label>
                   <label class="text-sm">并发数<input v-model.number="importForm.concurrency" class="input mt-1" type="number" min="1" max="1000" /></label>
+                  <label class="text-sm">账号统计倍率<input v-model.number="importForm.rate_multiplier" class="input mt-1" type="number" min="0" step="any" required /></label>
+                  <label class="flex items-center gap-2 text-sm"><input v-model="importForm.rate_sync_enabled" type="checkbox" />定时同步此 Key 的倍率</label>
                   <label class="text-sm sm:col-span-2">加入本地分组<select v-model="importForm.group_ids" class="input mt-1 min-h-24" multiple><option v-for="group in localGroups.filter(g => g.platform === importForm.platform)" :key="group.id" :value="group.id">{{ group.name }}</option></select></label>
                 </fieldset>
-                <p class="text-xs text-gray-500">可多选分组；留空时暂不参与分组调度。同一个 Key 在同一平台重复导入会返回已有账号。</p>
+                <p class="text-xs text-gray-500">默认开启倍率定时同步，按此 Key 的实际分组更新账号统计倍率，失败保留上次值；上方倍率用于首次同步前。同步间隔沿用账号页的全局设置，与钱包的 5 分钟周期分别运行。重复导入保留已有账号配置。</p>
                 <div class="flex gap-2"><button class="btn btn-primary" :disabled="busy">导入并绑定</button><button type="button" class="btn btn-secondary" :disabled="busy" @click="importKey = null">取消</button></div>
               </form>
             </div>
             <div v-if="tab === 'bindings'" class="card space-y-4 p-5">
-              <p class="text-sm text-gray-500">将已有 API Key 账号绑定到当前中转站账号。重新绑定不会改动模型调用 Key。</p>
+              <p class="text-sm text-gray-500">这里关联的是 sub2api 中使用具体 Key 的调用账号。每个账号独立配置分组、统计倍率和上游定价，中转站仅提供登录凭证与共享钱包。</p>
               <div class="flex flex-wrap gap-2"><input v-model.trim="accountSearch" class="input max-w-xs" placeholder="搜索已有账号名称" @keyup.enter="loadLocalAccounts" /><button class="btn btn-secondary" :disabled="busy" @click="loadLocalAccounts">搜索</button></div>
               <div class="flex gap-2"><select v-model.number="bindingAccount" class="input"><option :value="0">选择已有 API Key 账号</option><option v-for="account in localAccounts" :key="account.id" :value="account.id">{{ account.name }} · {{ account.platform }}{{ bindingOwner(account.id) ? ` · 当前绑定 ${bindingOwner(account.id)}` : '' }}</option></select><button class="btn btn-primary shrink-0" :disabled="busy || !bindingAccount" @click="bindAccount">绑定</button></div>
-              <ul class="divide-y dark:divide-dark-600"><li v-for="binding in current.bindings" :key="binding.account_id" class="flex items-center justify-between gap-3 py-3 text-sm"><span>{{ binding.name }} · {{ binding.platform }}</span><div class="flex gap-3"><button class="text-primary-600 underline" :disabled="busy" @click="pricingAccount = binding.account_id; tab = 'pricing'">上游定价</button><button class="text-amber-700 underline" :disabled="busy" @click="unbindAccount(binding.account_id)">解除绑定</button></div></li></ul>
+              <ul class="divide-y dark:divide-dark-600"><li v-for="binding in current.bindings" :key="binding.account_id" class="flex items-center justify-between gap-3 py-3 text-sm"><span>{{ binding.name }} · {{ binding.platform }}</span><div class="flex gap-3"><router-link class="text-primary-600 underline" :to="accountSettingsLink(binding.account_id)">账号设置 / 倍率</router-link><button class="text-amber-700 underline" :disabled="busy" @click="unbindAccount(binding.account_id)">解除绑定</button></div></li></ul>
               <p v-if="!current.bindings.length" class="text-sm text-gray-500">尚未绑定本地账号。</p>
-            </div>
-            <div v-if="tab === 'pricing'" class="card space-y-4 p-5">
-              <label class="block text-sm">定价适用账号<select v-model.number="pricingAccount" class="input mt-1"><option :value="0">选择绑定账号</option><option v-for="binding in current.bindings" :key="binding.account_id" :value="binding.account_id">{{ binding.name }} · {{ binding.platform }}</option></select></label>
-              <p class="text-xs text-gray-500">连接凭证由中转站统一管理，各调用账号可以选择不同分组和价格覆盖；原有版本与历史估算保留。</p>
-              <UpstreamPricingPanel v-if="pricingAccount && current.bindings.some(b => b.account_id === pricingAccount)" :key="`${current.id}:${pricingAccount}:${current.revision}`" :account-id="pricingAccount" :default-base-url="current.base_url" />
-              <p v-else class="text-sm text-gray-500">先从 Key 导入或绑定已有账号，再配置上游定价。</p>
             </div>
             <div v-if="tab === 'sync'" class="card space-y-3 p-5 text-sm">
               <p>余额更新时间：{{ date(current.wallet_checked_at) }}</p><p>最近查询：{{ date(current.wallet_attempt_at) }}</p><p>下次周期检查：{{ date(current.next_wallet_at) }}</p>
@@ -94,20 +90,21 @@
 
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import AppLayout from '@/components/layout/AppLayout.vue'
-import UpstreamPricingPanel from '@/extensions/upstreamPricing/UpstreamPricingPanel.vue'
+import { accountSettingsLink } from './accountEditor'
 import * as accountsAPI from '@/api/admin/accounts'
 import * as groupsAPI from '@/api/admin/groups'
 import type { AccountListItem, AdminGroup } from '@/types'
 import { relayAPI, rechargeURL, walletHint, walletLabel, walletLow, type RelayAccount, type RelayForm, type RelayKey, type RelayKeyPage } from './api'
 
 const route = useRoute()
+const router = useRouter()
 const relays = ref<RelayAccount[]>([])
 const selectedId = ref(Number(route.query.relay) || 0)
 const current = computed(() => relays.value.find(r => r.id === selectedId.value))
 const hasBindings = computed(() => !!current.value?.bindings.length)
-const tabs = [{ id: 'keys', label: '上游 Key' }, { id: 'bindings', label: '绑定账号' }, { id: 'pricing', label: '上游定价' }, { id: 'sync', label: '同步状态' }]
+const tabs = [{ id: 'keys', label: '上游 Key' }, { id: 'bindings', label: '关联 Key 账号' }, { id: 'sync', label: '同步状态' }]
 const tab = ref(tabs.some(t => t.id === route.query.tab) ? String(route.query.tab) : 'keys')
 const editing = ref(false)
 const busy = ref(false)
@@ -121,12 +118,11 @@ const keysLoading = ref(false)
 const keysLoaded = ref(false)
 const keysError = ref('')
 const importKey = ref<RelayKey | null>(null)
-const importForm = reactive({ name: '', platform: 'openai', base_url: '', concurrency: 3, group_ids: [] as number[] })
+const importForm = reactive({ name: '', platform: 'openai', base_url: '', concurrency: 3, rate_multiplier: 1, rate_sync_enabled: true, group_ids: [] as number[] })
 const localGroups = ref<AdminGroup[]>([])
 const localAccounts = ref<AccountListItem[]>([])
 const accountSearch = ref('')
 const bindingAccount = ref(0)
-const pricingAccount = ref(Number(route.query.account) || 0)
 const revealed = ref<{ name: string; value: string } | null>(null)
 let secretTimer: ReturnType<typeof setTimeout> | undefined
 let secretGeneration = 0
@@ -159,7 +155,7 @@ async function run(action: () => Promise<void>) {
   finally { busy.value = false }
 }
 function newRelay() { selectedId.value = 0; editing.value = true; Object.assign(form, blank()); resetDetails() }
-function selectRelay(value: RelayAccount) { selectedId.value = value.id; editing.value = false; pricingAccount.value = value.bindings[0]?.account_id || 0; resetDetails() }
+function selectRelay(value: RelayAccount) { selectedId.value = value.id; editing.value = false; resetDetails() }
 function editRelay() { if (current.value) { Object.assign(form, blank(), current.value, { token: '' }); editing.value = true } }
 function saveRelay() { return run(async () => { const result = await relayAPI.save(selectedId.value, { ...form }); if (!alive) return; form.token = ''; selectedId.value = result.id; editing.value = false; await reload(); notice.value = '中转站账号已保存' }) }
 function switchTab(value: string) { clearSecret(); importKey.value = null; tab.value = value; if (value === 'bindings') void loadLocalAccounts() }
@@ -183,24 +179,28 @@ async function copySecret() { if (!revealed.value) return; try { await navigator
 const imported = (key: RelayKey) => current.value?.bindings.some(b => b.remote_key_id === key.id)
 async function prepareImport(key: RelayKey) {
   clearSecret(); importKey.value = key
-  Object.assign(importForm, { name: `${current.value?.name} · ${key.name || key.id}`.slice(0, 120), base_url: current.value?.base_url || '', group_ids: [] })
+  Object.assign(importForm, { name: `${current.value?.name} · ${key.name || key.id}`.slice(0, 120), base_url: current.value?.base_url || '', rate_multiplier: 1, rate_sync_enabled: true, group_ids: [] })
   try { localGroups.value = await groupsAPI.getAll() } catch { error.value = '本地分组读取失败，可稍后重试' }
 }
 function doImport() { return run(async () => {
   if (!importKey.value) return
   const value = await relayAPI.importKey(selectedId.value, importKey.value.id, { ...importForm })
   if (!alive) return
-  importKey.value = null; pricingAccount.value = value.account_id; await reload(); tab.value = 'pricing'
-  notice.value = value.existing ? '该 Key 已有本地账号，已打开对应定价配置' : '已创建并绑定本地账号，请选择上游分组并预览应用价格'
+  importKey.value = null
+  await router.push(accountSettingsLink(value.account_id))
 }) }
 async function loadLocalAccounts() { try { const value = await accountsAPI.list(1, 100, { type: 'apikey', search: accountSearch.value, lite: 'true' }, { signal: controller.signal }); if (alive) localAccounts.value = value.items } catch (e) { if (alive) error.value = (e as Error).message || '本地账号读取失败' } }
 function bindingOwner(account: number) { return relays.value.find(r => r.bindings.some(b => b.account_id === account))?.name }
-function bindAccount() { return run(async () => { await relayAPI.bind(selectedId.value, bindingAccount.value); pricingAccount.value = bindingAccount.value; bindingAccount.value = 0; await reload(); notice.value = '绑定已保存' }) }
-function unbindAccount(id: number) { return run(async () => { await relayAPI.unbind(selectedId.value, id); if (pricingAccount.value === id) pricingAccount.value = 0; await reload() }) }
+function bindAccount() { return run(async () => { await relayAPI.bind(selectedId.value, bindingAccount.value); bindingAccount.value = 0; await reload(); notice.value = '关联已保存，点击“账号设置 / 倍率”配置具体 Key 账号' }) }
+function unbindAccount(id: number) { return run(async () => { await relayAPI.unbind(selectedId.value, id); await reload() }) }
 function refreshWallet() { return run(async () => { try { await relayAPI.refresh(selectedId.value); notice.value = '余额已更新' } finally { await reload() } }) }
 function archiveRelay() { return run(async () => { if (!current.value) return; await relayAPI.archive(current.value.id, current.value.revision); selectedId.value = 0; resetDetails(); await reload(); notice.value = '中转站账号已归档' }) }
 watch(() => importForm.platform, () => { importForm.group_ids = [] })
-onMounted(async () => { await reload(); if (tab.value === 'bindings') void loadLocalAccounts(); if (!pricingAccount.value) pricingAccount.value = current.value?.bindings[0]?.account_id || 0 })
+onMounted(async () => {
+  // Existing bookmarks to the former station pricing pane now open the actual Key account.
+  if (route.query.tab === 'pricing' && Number(route.query.account) > 0) { await router.replace(accountSettingsLink(Number(route.query.account))); return }
+  await reload(); if (tab.value === 'bindings') void loadLocalAccounts()
+})
 const timer = setInterval(() => { if (!busy.value && !editing.value && !document.hidden) void reload() }, 60000)
 onBeforeUnmount(() => { alive = false; controller.abort(); keyController?.abort(); clearInterval(timer); clearSecret() })
 </script>

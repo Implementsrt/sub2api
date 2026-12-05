@@ -7,9 +7,9 @@
   >
     <div v-if="account?.type === 'apikey'" class="mb-5 flex gap-2 border-b border-gray-200 pb-3 dark:border-dark-600">
       <button type="button" class="btn" :class="forkPricingTab ? 'btn-secondary' : 'btn-primary'" @click="forkPricingTab = false">{{ upstreamPricingLabels.account }}</button>
-      <button type="button" class="btn" :class="forkPricingTab ? 'btn-primary' : 'btn-secondary'" @click="forkPricingTab = true">中转站</button>
+      <button type="button" class="btn" :class="forkPricingTab ? 'btn-primary' : 'btn-secondary'" @click="forkPricingTab = true">{{ upstreamPricingLabels.tab }}</button>
     </div>
-    <AccountRelayBinding v-if="show && account?.type === 'apikey' && forkPricingTab" :key="account.id" :account-id="account.id" @changed="emit('upstream-pricing-changed')" />
+    <AccountUpstreamPricing v-if="show && account?.type === 'apikey' && forkPricingTab" :key="account.id" :account-id="account.id" @binding-changed="handleRelayBindingChanged" @changed="emit('upstream-pricing-changed')" />
     <form
       v-if="account"
       v-show="!forkPricingTab"
@@ -3414,7 +3414,7 @@
 import { ref, reactive, computed, watch, nextTick, onBeforeUnmount, onMounted } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useAppStore } from '@/stores/app'
-import AccountRelayBinding from '@/extensions/relayAccounts/AccountRelayBinding.vue'
+import AccountUpstreamPricing from '@/extensions/relayAccounts/AccountUpstreamPricing.vue'
 import { useUpstreamPricingLabels } from '@/extensions/upstreamPricing'
 
 import { adminAPI } from '@/api/admin'
@@ -4136,6 +4136,9 @@ function setUpstreamGroupSync(enabled: boolean) {
 }
 const upstreamBillingAutoProbeEnabled = ref(false)
 const upstreamBillingRateSyncEnabled = ref(false)
+function handleRelayBindingChanged(relayId: number) {
+  if (relayId) { upstreamBillingAutoProbeEnabled.value = true; upstreamBillingRateSyncEnabled.value = true }
+}
 const mixedScheduling = ref(false) // For antigravity accounts: enable mixed scheduling
 // 上游ID：直接上游声明请求标识的响应头名，留空不记录。
 const upstreamRequestIdHeader = ref('')

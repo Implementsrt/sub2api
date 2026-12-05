@@ -80,6 +80,24 @@ describe('UpstreamBillingRateCell', () => {
     expect(wrapper.find('[data-testid="upstream-billing-probe"]').exists()).toBe(false)
   })
 
+  it('shows the verified actual Key rate ahead of a separately selected price group', () => {
+    const account = makeAccount({
+      newapi_group_rate: { name: 'old-price-group', multiplier: '0.9' },
+      extra: {
+        upstream_billing_probe_enabled: true,
+        upstream_billing_probe: {
+          status: 'ok', data: { ...billingData, relay_provider: 'newapi', group_name: 'actual-key-group', peak_rate_enabled: false, resolved_rate_multiplier: 0.25, effective_rate_multiplier: 0.25 },
+          received_at: '2026-07-13T00:00:00Z', fresh_until: '2026-07-14T00:00:00Z',
+          last_attempt_at: '2026-07-13T00:00:00Z', next_probe_at: '2026-07-13T01:00:00Z'
+        }
+      }
+    })
+    const wrapper = mount(UpstreamBillingRateCell, { props: { account, now: Date.now() } })
+    expect(wrapper.get('[data-testid="upstream-billing-rate"]').text()).toBe('0.25x')
+    expect(wrapper.find('[data-testid="upstream-billing-probe"]').exists()).toBe(true)
+    wrapper.unmount()
+  })
+
   it('recomputes the current effective rate and keeps the icon-only probe action', async () => {
     const wrapper = mount(UpstreamBillingRateCell, {
       props: {
