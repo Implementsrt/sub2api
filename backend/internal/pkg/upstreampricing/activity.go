@@ -5,12 +5,14 @@ import (
 	"time"
 )
 
-func (m *Manager) activityLoop() {
+// accountWalletLoop retains the standalone wallet refresh. The fork no longer
+// downloads upstream request details or builds timing comparisons.
+func (m *Manager) accountWalletLoop() {
 	defer m.wg.Done()
 	ticker := time.NewTicker(30 * time.Second)
 	defer ticker.Stop()
 	for {
-		m.activityCycle()
+		m.accountWalletCycle()
 		select {
 		case <-m.ctx.Done():
 			return
@@ -19,7 +21,7 @@ func (m *Manager) activityLoop() {
 	}
 }
 
-func (m *Manager) activityCycle() {
+func (m *Manager) accountWalletCycle() {
 	ctx, cancel := context.WithTimeout(m.ctx, 5*time.Second)
 	ids, err := m.Store.activityDue(ctx, time.Now())
 	cancel()
@@ -31,12 +33,12 @@ func (m *Manager) activityCycle() {
 			return
 		}
 		ctx, cancel = context.WithTimeout(m.ctx, 2*time.Minute)
-		_ = m.syncActivity(ctx, id, time.Now())
+		_ = m.syncAccountWallet(ctx, id, time.Now())
 		cancel()
 	}
 }
 
-func (m *Manager) syncActivity(ctx context.Context, id int64, now time.Time) (err error) {
+func (m *Manager) syncAccountWallet(ctx context.Context, id int64, now time.Time) (err error) {
 	token, err := m.Store.claimActivity(ctx, id, now)
 	if err != nil {
 		return err
@@ -78,7 +80,7 @@ func (m *Manager) syncActivity(ctx context.Context, id int64, now time.Time) (er
 	if err != nil {
 		return err
 	}
-	// Reserve time to publish the wallet snapshot even if log pagination times out.
+	// Bound accounts use the independent relay wallet worker.
 	var balance *string
 	walletError := ""
 	if src.RelayAccountID == 0 && (active || state.WalletCheckedAt == nil || state.Identity != identity) {
@@ -90,28 +92,11 @@ func (m *Manager) syncActivity(ctx context.Context, id int64, now time.Time) (er
 			walletError = "钱包刷新失败：" + message
 		}
 	}
-	var records []TimingRecord
 	var through *time.Time
-	detailError := ""
-	if active {
-		// A bounded overlap absorbs station timestamp/recording lag. It never
-		// crosses today's midnight and upserts make repeated rows idempotent.
-		queryStart := start.Add(-3 * time.Minute)
-		midnight, _ := activityWindow(now, nil, false)
-		if queryStart.Before(midnight) {
-			queryStart = midnight
-		}
-		detailCtx, cancel := context.WithTimeout(ctx, 80*time.Second)
-		records, err = m.Remote.activityRecords(detailCtx, c, queryStart, end)
-		cancel()
-		if err == nil {
-			through = &end
-		} else {
-			detailError = "明细同步失败，保留上次成功进度，下个周期重试"
-			records = nil
-		}
+	if active && walletError == "" {
+		through = &end
 	}
-	return m.Store.publishActivity(ctx, src, token, identity, now, through, records, balance, walletError, detailError)
+	return m.Store.publishActivity(ctx, src, token, identity, now, through, nil, balance, walletError, "")
 }
 
 func (m *Manager) Activity(ctx context.Context, id int64) (*ActivityState, error) {
@@ -140,10 +125,7 @@ func (m *Manager) Activity(ctx context.Context, id int64) (*ActivityState, error
 			return nil, relayErr
 		}
 		state.WalletBalance, state.WalletCheckedAt, state.WalletError = relay.WalletBalance, relay.WalletCheckedAt, relay.WalletError
-		state.RechargeURL = relay.RechargeURL
-		if state.RechargeURL == "" {
-			state.RechargeURL = relay.BaseURL
-		}
+		state.RechargeURL = relay.rechargePageURL()
 		state.Configured = true
 	}
 	return state, nil

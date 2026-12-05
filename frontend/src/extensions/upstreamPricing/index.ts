@@ -78,6 +78,7 @@ export interface PricingState {
   account_changed: boolean
 }
 export interface UpstreamEstimate {
+  response_charge?: { amount: string; source: string }
   status: 'estimated' | 'not_configured' | 'unavailable' | 'pending'
   amount: string | null
   reason?: string

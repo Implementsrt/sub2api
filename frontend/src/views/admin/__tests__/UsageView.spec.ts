@@ -1,6 +1,7 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
-import { defineComponent, ref } from 'vue'
+import { computed, defineComponent, ref } from 'vue'
+import { useUsageHeaderRefresh } from '@/extensions/personalUsage/headerRefresh'
 
 import UsageView from '../UsageView.vue'
 
@@ -118,7 +119,10 @@ vi.mock('vue-router', () => ({
   })
 }))
 
-const AppLayoutStub = { template: '<div><slot /></div>' }
+const AppLayoutStub = defineComponent({
+  setup() { const header = useUsageHeaderRefresh(); return { header, headerLoading: computed(() => header?.loading.value ?? false) } },
+  template: '<div><button v-if="header" data-header-refresh :disabled="headerLoading" @click="header.refresh">Refresh</button><slot /></div>',
+})
 const UsageFiltersStub = defineComponent({
   setup(_, { expose }) {
     const userKeyword = ref('')
@@ -200,6 +204,19 @@ describe('admin UsageView route filters', () => {
   afterEach(() => {
     Object.keys(routeQuery).forEach((key) => delete routeQuery[key])
     vi.useRealTimers()
+  })
+
+  it('shares the page refresh action and loading state with the usage header', async () => {
+    const wrapper = mountRouteFilteredUsageView(); await flushPromises()
+    let finish!: (value: unknown) => void
+    list.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
+    const before = list.mock.calls.length
+    await wrapper.get('[data-header-refresh]').trigger('click'); await flushPromises()
+    expect(list).toHaveBeenCalledTimes(before + 1)
+    expect(wrapper.get('[data-header-refresh]').attributes('disabled')).toBeDefined()
+    finish({ items: [], total: 0, pages: 0 }); await flushPromises()
+    expect(wrapper.get('[data-header-refresh]').attributes('disabled')).toBeUndefined()
+    wrapper.unmount()
   })
 
   it('shows the routed user while applying user_id to usage requests', async () => {

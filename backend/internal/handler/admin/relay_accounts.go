@@ -43,6 +43,9 @@ func (h *UpstreamPricingHandler) Relays(c *gin.Context) {
 		return
 	}
 	v, err := h.pricing.Store.Relays(c.Request.Context())
+	if err == nil {
+		err = h.pricing.Store.LoadRelayWalletSpend(c.Request.Context(), v, time.Now())
+	}
 	if err != nil {
 		pricingError(c, err)
 		return
@@ -89,6 +92,10 @@ func (h *UpstreamPricingHandler) SaveRelay(c *gin.Context) {
 	if err != nil {
 		pricingError(c, err)
 		return
+	}
+	snapshots := []upstreampricing.RelayAccount{*result}
+	if h.pricing.Store.LoadRelayWalletSpend(c.Request.Context(), snapshots, time.Now()) == nil {
+		result = &snapshots[0]
 	}
 	c.Header("Cache-Control", "no-store")
 	response.Success(c, result)
@@ -140,6 +147,10 @@ func (h *UpstreamPricingHandler) RefreshRelayWallet(c *gin.Context) {
 		pricingError(c, err)
 		return
 	}
+	snapshots := []upstreampricing.RelayAccount{*v}
+	if h.pricing.Store.LoadRelayWalletSpend(ctx, snapshots, time.Now()) == nil {
+		v = &snapshots[0]
+	}
 	response.Success(c, v)
 }
 func (h *AccountHandler) BindRelayAccount(pricing *UpstreamPricingHandler) gin.HandlerFunc {
@@ -179,6 +190,10 @@ func (h *AccountHandler) BindRelayAccount(pricing *UpstreamPricingHandler) gin.H
 		enabled := true
 		if _, err := h.adminService.UpdateAccount(c.Request.Context(), body.AccountID, &service.UpdateAccountInput{ProbeEnabled: &enabled, RateSyncEnabled: &enabled}); err != nil {
 			response.Error(c, 409, "中转站已关联，启用 Key 倍率同步失败；请在账号设置中开启倍率自动同步")
+			return
+		}
+		if err := pricing.pricing.Store.ScheduleRelayKeyRate(c.Request.Context(), id, body.AccountID); err != nil {
+			response.Error(c, 409, "中转站已关联，倍率同步排期失败；请手动同步一次倍率")
 			return
 		}
 		response.Success(c, gin.H{"saved": true})

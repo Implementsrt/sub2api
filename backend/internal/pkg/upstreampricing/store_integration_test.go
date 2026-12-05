@@ -13,6 +13,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Wei-Shaw/sub2api/internal/pkg/upstreamcharge"
+
 	_ "github.com/lib/pq"
 	"github.com/stretchr/testify/require"
 )
@@ -118,7 +120,7 @@ func TestUpstreamPricingStoreIntegration(t *testing.T) {
 	require.Equal(t, 1, ratioPreview.Changed)
 	_, err = db.ExecContext(ctx, `INSERT INTO usage_logs VALUES(100,42,7000000001,9,'request-1'),(101,42,7000000001,9,'request-2'),(102,99,7000000001,9,'request-3')`)
 	require.NoError(t, err)
-	usage := Usage{AccountID: id, AccountFingerprint: fp, PricingAt: oldStart, Model: "mapped", Input: 1000000}
+	usage := Usage{AccountID: id, AccountFingerprint: fp, PricingAt: oldStart, Model: "mapped", Input: 1000000, ResponseCharge: &upstreamcharge.Charge{Amount: "0.75", Source: "usage.actual_cost"}}
 	// A price change happens before the original request's usage job is saved.
 	src, lease, err := s.Claim(ctx, id)
 	require.NoError(t, err)
@@ -130,12 +132,18 @@ func TestUpstreamPricingStoreIntegration(t *testing.T) {
 	job := UsageJob{ID: 100, UserID: 42, APIKeyID: 9, RequestID: "request-1", Usage: usage}
 	require.NoError(t, s.Enqueue(ctx, job))
 	require.NoError(t, s.Enqueue(ctx, job))
-	require.NoError(t, s.Process(ctx))
 	values, err := s.Estimates(ctx, 42, []int64{100, 102})
+	require.NoError(t, err)
+	require.Len(t, values, 1, "response charges use the usage owner's scope")
+	require.Equal(t, "pending", values[100].Status)
+	require.Equal(t, usage.ResponseCharge, values[100].ResponseCharge)
+	require.NoError(t, s.Process(ctx))
+	values, err = s.Estimates(ctx, 42, []int64{100, 102})
 	require.NoError(t, err)
 	require.Len(t, values, 1)
 	require.Equal(t, version1, values[100].VersionID)
 	require.Equal(t, "1", *values[100].Amount)
+	require.Equal(t, usage.ResponseCharge, values[100].ResponseCharge)
 	// Old history is not recalculated using today's prices.
 	job.ID = 101
 	job.RequestID = "request-2"
@@ -146,6 +154,7 @@ func TestUpstreamPricingStoreIntegration(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "not_configured", values[101].Status)
 	require.Nil(t, values[101].Amount)
+	require.Equal(t, usage.ResponseCharge, values[101].ResponseCharge, "explicit charge does not require an estimated price")
 	// Same catalog records a successful sync without making another price version.
 	src, lease, err = s.Claim(ctx, id)
 	require.NoError(t, err)

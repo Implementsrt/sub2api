@@ -204,7 +204,6 @@
             <SessionNameCell :row="row" @search="filters.session_search = $event; applyFilters()" />
           </template>
           <template #cell-cache_hit_rate="{ row }"><CacheHitRateCell :row="row" /></template>
-          <template #cell-latency="{ row }"><TimingComparisonCell :row="row" :allow-comparison="timingAuthStore.isAdmin" /></template>
         </UsageTable>
 
         <Pagination
@@ -236,6 +235,7 @@
 </template>
 
 <script setup lang="ts">
+import { provideUsageHeaderRefresh } from '@/extensions/personalUsage/headerRefresh'
 import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useAppStore } from '@/stores/app'
@@ -251,8 +251,6 @@ import CacheHitRateCell from '@/extensions/personalUsage/CacheHitRateCell.vue'
 import SessionNameCell from '@/extensions/personalUsage/SessionNameCell.vue'
 import UsageTimeCell from '@/extensions/personalUsage/UsageTimeCell.vue'
 import UsageTimeToggle from '@/extensions/personalUsage/UsageTimeToggle.vue'
-import TimingComparisonCell from '@/extensions/personalUsage/TimingComparisonCell.vue'
-import { useAuthStore } from '@/stores/auth'
 import { formatCacheHitRate, usePersonalUsageLabels, type PersonalUsageLog } from '@/extensions/personalUsage'
 import ModelDistributionChart from '@/components/charts/ModelDistributionChart.vue'
 import GroupDistributionChart from '@/components/charts/GroupDistributionChart.vue'
@@ -281,7 +279,6 @@ import { COMMON_ERROR_STATUS_CODES } from '@/utils/errorBadges'
 
 const { t } = useI18n()
 const appStore = useAppStore()
-const timingAuthStore = useAuthStore()
 
 type DistributionMetric = 'tokens' | 'actual_cost'
 type EndpointSource = 'inbound' | 'upstream' | 'path'
@@ -583,6 +580,7 @@ const refreshData = () => {
   void loadChartData()
   if (activeTab.value === 'errors') void loadErrors()
 }
+provideUsageHeaderRefresh(refreshData, () => activeTab.value === 'errors' ? errorLoading.value : loading.value)
 
 const resetFilters = () => {
   const range = getTodayRangeDates()

@@ -458,6 +458,7 @@ func (s *AntigravityGatewayService) consumeAntigravityCompatResponse(
 		Usage:                         *streamResult.usage,
 		Model:                         call.request.originalModel,
 		UpstreamModel:                 call.billingModel,
+		ForkUpstreamCharge:            observedUpstreamResponseCharge(c),
 		UpstreamResponseModel:         observedUpstreamResponseModel(c),
 		UpstreamResponseModelConflict: observedUpstreamResponseModelConflict(c),
 		Stream:                        call.request.clientStream,

@@ -582,6 +582,7 @@ func (s *GatewayService) handleResponsesBufferedStreamingResponse(
 		_ = resp.Body.Close()
 		writeResponsesError(c, http.StatusBadGateway, "server_error", failure.message)
 		return &ForwardResult{
+			ForkUpstreamCharge:            observer.Charge(),
 			UpstreamResponseModel:         observer.Model(),
 			UpstreamResponseModelConflict: observer.Conflict(),
 			UpstreamResponseServiceTier:   observer.ServiceTier(),
@@ -627,6 +628,7 @@ func (s *GatewayService) handleResponsesBufferedStreamingResponse(
 	}
 
 	return &ForwardResult{
+		ForkUpstreamCharge:            observer.Charge(),
 		UpstreamResponseModel:         observer.Model(),
 		UpstreamResponseModelConflict: observer.Conflict(),
 		UpstreamResponseServiceTier:   observer.ServiceTier(),
@@ -679,6 +681,7 @@ func (s *GatewayService) handleResponsesStreamingResponse(
 
 	resultWithUsage := func() *ForwardResult {
 		return &ForwardResult{
+			ForkUpstreamCharge:            observer.Charge(),
 			UpstreamResponseModel:         observer.Model(),
 			UpstreamResponseModelConflict: observer.Conflict(),
 			UpstreamResponseServiceTier:   observer.ServiceTier(),

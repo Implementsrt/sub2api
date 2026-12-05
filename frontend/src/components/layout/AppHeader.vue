@@ -21,10 +21,14 @@
         </div>
       </div>
 
+      <div v-if="authStore.isAdmin" class="flex min-w-0 flex-1 justify-center px-1">
+        <RelayWalletBar />
+      </div>
+
       <!-- Right: Announcements + Docs + Language + Subscriptions + Balance + User Dropdown -->
-      <div class="flex min-w-0 items-center gap-1 sm:gap-3">
+      <div class="flex shrink-0 items-center gap-1 sm:gap-3">
         <!-- Announcement Bell -->
-        <AnnouncementBell v-if="user" />
+        <AnnouncementBell v-if="user && !usageHeaderRefresh" />
 
         <!-- Docs Link -->
         <a
@@ -51,7 +55,11 @@
         </router-link>
 
         <!-- Language Switcher -->
-        <LocaleSwitcher />
+        <LocaleSwitcher v-if="!usageHeaderRefresh" />
+        <button v-if="usageHeaderRefresh" type="button" class="btn btn-secondary" :disabled="usageRefreshLoading" @click="usageHeaderRefresh.refresh">
+          <Icon name="refresh" size="md" :class="{ 'animate-spin': usageRefreshLoading }" />
+          {{ t('common.refresh') }}
+        </button>
 
         <!-- Subscription Progress (for users with active subscriptions; not mounted at all when the feature is off) -->
         <SubscriptionProgressMini v-if="user && subscriptionFeatureEnabled" />
@@ -248,7 +256,6 @@
         </div>
       </div>
     </div>
-    <RelayWalletBar v-if="authStore.isAdmin" />
   </header>
 </template>
 
@@ -267,6 +274,7 @@ import { FeatureFlags, isFeatureFlagEnabled } from '@/utils/featureFlags'
 import { resolveRouteMetaKeys } from '@/router/title'
 import { resolveSiteBillingMode } from '@/utils/siteBillingMode'
 import RelayWalletBar from '@/extensions/relayAccounts/RelayWalletBar.vue'
+import { useUsageHeaderRefresh } from '@/extensions/personalUsage/headerRefresh'
 
 const router = useRouter()
 const route = useRoute()
@@ -275,6 +283,8 @@ const appStore = useAppStore()
 const authStore = useAuthStore()
 const adminSettingsStore = useAdminSettingsStore()
 const onboardingStore = useOnboardingStore()
+const usageHeaderRefresh = useUsageHeaderRefresh()
+const usageRefreshLoading = computed(() => usageHeaderRefresh?.loading.value ?? false)
 
 const user = computed(() => authStore.user)
 const dropdownOpen = ref(false)

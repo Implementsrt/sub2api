@@ -1357,6 +1357,7 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 					Usage:                         usage,
 					Model:                         originalModel,
 					UpstreamModel:                 mappedModel,
+					ForkUpstreamCharge:            responseModelObserver.Charge(),
 					UpstreamResponseModel:         responseModelObserver.Model(),
 					UpstreamResponseModelConflict: responseModelObserver.Conflict(),
 					UpstreamResponseServiceTier:   responseModelObserver.ServiceTier(),

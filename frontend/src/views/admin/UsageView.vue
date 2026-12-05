@@ -141,7 +141,6 @@
               <SessionNameCell :row="row" @search="filters.session_search = $event; applyFilters()" />
             </template>
             <template #cell-cache_hit_rate="{ row }"><CacheHitRateCell :row="row" /></template>
-            <template #cell-latency="{ row }"><TimingComparisonCell :row="row" /></template>
           </UsageTable>
           <Pagination v-if="pagination.total > 0" :page="pagination.page" :total="pagination.total" :page-size="pagination.page_size" @update:page="handlePageChange" @update:pageSize="handlePageSizeChange" />
         </div>
@@ -192,6 +191,8 @@
 </template>
 
 <script setup lang="ts">
+import { provideUsageHeaderRefresh } from '@/extensions/personalUsage/headerRefresh'
+import { accountBilled } from '@/extensions/personalUsage/accountBilling'
 import { ref, reactive, computed, onMounted, onUnmounted, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { saveAs } from 'file-saver'
@@ -207,7 +208,6 @@ import CacheHitRateCell from '@/extensions/personalUsage/CacheHitRateCell.vue'
 import SessionNameCell from '@/extensions/personalUsage/SessionNameCell.vue'
 import UsageTimeCell from '@/extensions/personalUsage/UsageTimeCell.vue'
 import UsageTimeToggle from '@/extensions/personalUsage/UsageTimeToggle.vue'
-import TimingComparisonCell from '@/extensions/personalUsage/TimingComparisonCell.vue'
 import { formatCacheHitRate, usePersonalUsageLabels, type PersonalAdminUsageLog } from '@/extensions/personalUsage'
 import UserTokenRanking from '@/components/admin/usage/UserTokenRanking.vue'
 import UsageCleanupDialog from '@/components/admin/usage/UsageCleanupDialog.vue'
@@ -552,6 +552,7 @@ const refreshData = () => {
   if (activeTab.value === 'errors') loadAdminErrors()
   if (rankingMounted.value) rankingRef.value?.reload()
 }
+provideUsageHeaderRefresh(refreshData, () => activeTab.value === 'errors' ? errLoading.value : loading.value)
 const resetFilters = () => {
   const range = getTodayRangeDates()
   startDate.value = range.start
@@ -622,7 +623,7 @@ const exportToExcel = async () => {
         log.cache_read_cost ?? 0, log.cache_creation_cost ?? 0,
         log.rate_multiplier?.toPrecision(4) || '1.00', (log.account_rate_multiplier ?? 1).toPrecision(4),
         log.total_cost?.toFixed(6) || '0.000000', log.actual_cost?.toFixed(6) || '0.000000',
-        ((log.account_stats_cost ?? log.total_cost) * (log.account_rate_multiplier ?? 1)).toFixed(6), log.first_token_ms ?? '', log.duration_ms,
+        accountBilled(log).toFixed(6), log.first_token_ms ?? '', log.duration_ms,
         log.request_id || '', log.upstream_request_id || '', log.user_agent || '', log.ip_address || '',
         log.session_id || '', log.session_name || '', formatCacheHitRate(log), log.cache_drop?.drop_points ?? '',
 log.session_identity?.thread_id ?? '', log.session_identity?.parent_thread_id ?? '',

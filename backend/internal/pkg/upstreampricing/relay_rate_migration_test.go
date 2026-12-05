@@ -59,6 +59,18 @@ func TestRelayKeyRateMigrationPreservesLastValuesAndSchedulesExistingBindings(t 
 	var count int
 	require.NoError(t, db.QueryRow(`SELECT COUNT(*) FROM scheduler_outbox WHERE event_type='account_changed'`).Scan(&count))
 	require.Equal(t, 2, count)
+	_, err = db.Exec(`UPDATE accounts SET extra=jsonb_set(extra,'{upstream_billing_probe,next_probe_at}','"2026-12-07T00:00:00Z"') WHERE id IN(1,2)`)
+	require.NoError(t, err)
+	store := &Store{DB: db}
+	require.NoError(t, store.ScheduleRelayKeyRate(context.Background(), 1, 1))
+	require.NoError(t, db.QueryRow(`SELECT extra#>>'{upstream_billing_probe,next_probe_at}',rate_multiplier::text,extra#>>'{upstream_billing_probe,received_at}',extra#>>'{upstream_billing_probe,data,resolved_rate_multiplier}' FROM accounts WHERE id=1`).Scan(&next, &rate, &lastSuccess, &data))
+	require.False(t, next.Valid, "rebinding queues the verified Key without an old backoff")
+	require.Equal(t, "0.25", rate)
+	require.Equal(t, "0.25", data)
+	require.Equal(t, "2026-12-01T00:00:00Z", lastSuccess)
+	require.NoError(t, db.QueryRow(`SELECT extra#>>'{upstream_billing_probe,next_probe_at}' FROM accounts WHERE id=2`).Scan(&next))
+	require.True(t, next.Valid, "a sibling Key keeps its own schedule")
+	require.ErrorIs(t, store.ScheduleRelayKeyRate(context.Background(), 1, 3), ErrConflict)
 	require.NoError(t, db.QueryRow(`SELECT COUNT(*) FROM accounts WHERE id IN(3,4) AND extra='{}'`).Scan(&count))
 	require.Equal(t, 2, count)
 }

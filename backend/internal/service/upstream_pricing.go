@@ -79,6 +79,7 @@ func captureClaudeUpstreamUsage(input *recordUsageCoreInput) *upstreampricing.Us
 		return nil
 	}
 	u.Input = r.Usage.InputTokens
+	u.ResponseCharge = r.ForkUpstreamCharge.Validated()
 	u.Output = r.Usage.OutputTokens
 	u.CacheRead = r.Usage.CacheReadInputTokens
 	u.CacheWrite = r.Usage.CacheCreationInputTokens
@@ -98,6 +99,7 @@ func captureOpenAIUpstreamUsage(input *OpenAIRecordUsageInput) *upstreampricing.
 		return nil
 	}
 	u.Input = r.Usage.InputTokens - r.Usage.CacheReadInputTokens - r.Usage.CacheCreationInputTokens
+	u.ResponseCharge = r.ForkUpstreamCharge.Validated()
 	u.Output = r.Usage.OutputTokens
 	u.CacheRead = r.Usage.CacheReadInputTokens
 	u.CacheWrite = r.Usage.CacheCreationInputTokens

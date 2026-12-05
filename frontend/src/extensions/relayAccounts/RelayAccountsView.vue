@@ -10,9 +10,8 @@
       <router-link v-if="noticeAccount" class="inline-block text-sm text-primary-600 underline" :to="accountSettingsLink(noticeAccount)">查看账号设置 / 倍率</router-link>
       <div class="grid gap-5 xl:grid-cols-[18rem,minmax(0,1fr)]">
         <aside class="space-y-2" aria-label="中转站账号列表">
-          <p class="px-1 text-xs text-gray-500">拖动账号卡片调整顺序，同步到顶部余额栏</p>
-          <button v-for="relay in relays" :key="relay.id" class="w-full rounded-xl border p-4 text-left transition-colors" :class="[selectedId === relay.id ? 'border-primary-500 bg-primary-50 dark:bg-primary-900/20' : 'border-gray-200 bg-white dark:border-dark-600 dark:bg-dark-800', draggedId === relay.id ? 'opacity-50' : '']" :disabled="busy" :draggable="!busy && !editing" @dragstart="startDrag($event, relay.id)" @dragover.prevent @drop.prevent="dropRelay(relay.id)" @dragend="draggedId = 0" @click="selectRelay(relay)">
-            <span class="flex items-center justify-between gap-2"><span class="truncate font-medium">{{ relay.name }}</span><span aria-hidden="true" class="cursor-grab text-gray-400">⠿</span></span>
+          <button v-for="relay in relays" :key="relay.id" class="w-full rounded-xl border p-4 text-left transition-colors" :class="selectedId === relay.id ? 'border-primary-500 bg-primary-50 dark:bg-primary-900/20' : 'border-gray-200 bg-white dark:border-dark-600 dark:bg-dark-800'" :disabled="busy" @click="selectRelay(relay)">
+            <span class="flex items-start justify-between gap-2"><span class="min-w-0 truncate font-medium">{{ relay.name }}</span><span class="shrink-0 text-right text-[10px] leading-4 text-gray-400" title="余额最后更新时间"><span class="block">最后更新</span><time :datetime="relay.wallet_checked_at || undefined">{{ date(relay.wallet_checked_at) }}</time></span></span>
             <span class="mt-1 block truncate text-xs text-gray-500">{{ relay.base_url }}</span>
             <WalletAmount class="mt-3" :balance="relay.wallet_balance" :low="walletLow(relay)" :error="!!relay.wallet_error" />
             <span class="mt-2 block text-xs text-gray-500">{{ relay.bindings.length }} 个关联 Key 账号 · {{ relay.pinned ? '顶部显示' : '顶部隐藏' }}</span>
@@ -20,7 +19,7 @@
           </button>
           <p v-if="!relays.length && !loading" class="p-4 text-sm text-gray-500">暂无中转站账号，请先添加。</p>
         </aside>
-        <section class="min-w-0 space-y-5">
+        <section ref="detailsRef" class="min-w-0 space-y-5" :style="detailsMinHeight ? { minHeight: `${detailsMinHeight}px` } : undefined">
           <form v-if="editing" class="card space-y-4 p-5" @submit.prevent="saveRelay">
             <h2 class="font-semibold">{{ selectedId ? '编辑中转站账号' : '添加中转站账号' }}</h2>
             <fieldset :disabled="busy" class="grid gap-4 sm:grid-cols-2">
@@ -29,38 +28,31 @@
               <label class="text-sm">Base URL<input v-model.trim="form.base_url" class="input mt-1" type="url" required :disabled="hasBindings" placeholder="https://example.com" /></label>
               <label v-if="form.provider === 'newapi'" class="text-sm">站点用户 ID<input v-model.trim="form.user_id" class="input mt-1" inputmode="numeric" :disabled="hasBindings" /></label>
               <label class="text-sm">面板访问令牌<input v-model="form.token" class="input mt-1" type="password" autocomplete="new-password" :placeholder="current?.has_credential ? '已加密保存；留空保留原凭证' : '用于读取面板的令牌，与模型调用 Key 不同'" :required="!current?.has_credential" /></label>
-              <label class="text-sm">充值页面<input v-model.trim="form.recharge_url" class="input mt-1" type="url" placeholder="留空时打开 Base URL" /></label>
+              <label class="text-sm">充值页面<input v-model.trim="form.recharge_url" class="input mt-1" type="url" :placeholder="`留空时打开默认充值页 ${defaultRechargePath(form.provider)}`" /></label>
               <label class="text-sm">低余额提醒阈值（USD）<input v-model.trim="form.low_balance" class="input mt-1" inputmode="decimal" required /></label>
-              <label class="text-sm">顶部显示顺序<input v-model.number="form.sort_order" class="input mt-1" type="number" min="-100000" max="100000" /></label>
-              <label class="flex items-center gap-2 text-sm"><input v-model="form.pinned" type="checkbox" />在顶部显示余额</label>
+              <label class="flex items-center gap-2 text-sm"><input v-model="form.pinned" type="checkbox" @change="savePinned" />在顶部显示余额</label>
             </fieldset>
             <p class="text-xs text-gray-500">面板凭证加密保存，不会替换绑定账号的模型调用 Key。修改站点或登录身份前，请先解除绑定。</p>
             <div class="flex gap-2"><button class="btn btn-primary" :disabled="busy">保存</button><button v-if="current" type="button" class="btn btn-secondary" :disabled="busy" @click="editing = false">取消</button></div>
           </form>
           <template v-if="current">
-            <div class="card overflow-hidden p-5" :class="walletLow(current) ? 'bg-gradient-to-br from-red-50 to-white dark:from-red-900/20 dark:to-dark-800' : 'bg-gradient-to-br from-primary-50 to-white dark:from-primary-900/20 dark:to-dark-800'">
-              <div class="flex flex-wrap items-start justify-between gap-4"><div><h2 class="mb-4 font-semibold">{{ current.name }}</h2><WalletAmount :balance="current.wallet_balance" :low="walletLow(current)" :error="!!current.wallet_error" large /><span v-if="walletLow(current)" class="ml-3 rounded-full bg-red-100 px-2 py-1 text-xs text-red-700 dark:bg-red-900/40 dark:text-red-300">余额偏低</span><span v-else-if="current.wallet_error" class="ml-3 text-xs text-amber-600">同步异常 · 保留上次余额</span></div>
-                <div class="flex gap-2"><button class="btn btn-secondary" :disabled="busy" @click="editRelay">编辑</button><button class="btn btn-secondary" :disabled="busy" @click="refreshWallet">刷新余额</button><a :href="rechargeURL(current)" target="_blank" rel="noopener noreferrer" class="btn btn-primary">前往充值 ↗</a></div>
-              </div>
-              <p class="mt-4 text-xs text-gray-500">{{ current.wallet_checked_at ? `更新于 ${date(current.wallet_checked_at)}` : '等待首次同步' }} · 多个 Key 共用此钱包</p>
-            </div>
-            <nav class="flex flex-wrap gap-2" aria-label="中转站账号详情"><button v-for="item in tabs" :key="item.id" class="btn" :class="tab === item.id ? 'btn-primary' : 'btn-secondary'" :disabled="busy" @click="switchTab(item.id)">{{ item.label }}</button></nav>
+            <nav class="flex flex-wrap items-center justify-between gap-3" aria-label="中转站账号详情">
+              <div class="flex gap-2"><button v-for="item in tabs" :key="item.id" class="btn" :class="tab === item.id ? 'btn-primary' : 'btn-secondary'" :disabled="busy" @click="switchTab(item.id)">{{ item.label }}</button></div>
+              <div class="ml-auto flex gap-2"><button class="btn btn-secondary" :disabled="busy" @click="editRelay">编辑</button><button class="btn btn-secondary" :disabled="busy" @click="refreshWallet">刷新余额</button><a :href="rechargeURL(current)" target="_blank" rel="noopener noreferrer" class="btn btn-primary">前往充值 ↗</a></div>
+            </nav>
             <div v-if="tab === 'keys'" class="card space-y-4 p-5">
-              <div class="flex flex-wrap items-center justify-between gap-3"><div><p class="text-sm text-gray-500">全部上游 Key 可直接关联本地调用账号，也可添加为新账号。</p><p class="mt-1 text-xs text-gray-500">Key 与分组保存在本地，每小时更新 · {{ keys.checked_at ? `更新于 ${date(keys.checked_at)}` : '首次获取后自动保存' }}</p></div><button class="btn btn-secondary shrink-0" :disabled="keysLoading || busy" @click="loadKeys(true)">刷新 Key</button></div>
+              <div class="flex flex-wrap items-center justify-between gap-3"><p class="text-sm text-gray-500">全部上游 Key 可直接关联本地调用账号，也可添加为新账号。</p><button class="btn btn-secondary shrink-0" :disabled="keysLoading || busy" @click="loadKeys(true)">刷新 Key</button></div>
               <p v-if="keysError" role="alert" class="text-sm text-amber-700">{{ keysError }}</p>
-              <div class="flex flex-wrap gap-2"><input v-model.trim="accountSearch" class="input max-w-xs" placeholder="搜索已有账号名称" @keyup.enter="loadLocalAccounts" /><button class="btn btn-secondary" :disabled="busy" @click="loadLocalAccounts">搜索本地账号</button></div>
               <div class="overflow-x-auto"><table class="w-full text-left text-sm"><thead><tr class="border-b dark:border-dark-600"><th class="p-2">名称</th><th class="p-2">上游分组</th><th class="p-2">状态</th><th class="min-w-72 p-2">关联本地账号</th><th class="p-2">操作</th></tr></thead>
                 <tbody><tr v-for="key in keys.items" :key="key.id" class="border-b align-top dark:border-dark-700">
-                  <td class="p-2">{{ key.name || `#${key.id}` }}<span v-if="key.key_hint" class="mt-1 block text-xs text-gray-400">{{ key.key_hint }}</span></td><td class="p-2">{{ key.group || key.group_id || '—' }}</td><td class="p-2">{{ key.status || '—' }}</td>
-                  <td class="p-2"><div class="flex gap-2"><select v-model.number="rowBindings[key.id]" class="input min-w-48" :aria-label="`${key.name || key.id} 的本地账号`" :disabled="busy"><option :value="0">选择本地 API Key 账号</option><option v-for="account in localAccountOptions" :key="account.id" :value="account.id">{{ account.name }} · {{ account.platform }}{{ bindingOwner(account.id) ? ` · ${bindingOwner(account.id)}` : '' }}</option></select><button class="btn btn-primary shrink-0" :disabled="busy || !rowBindings[key.id]" @click="bindKeyAccount(key)">绑定</button></div>
-                    <div v-for="binding in keyBindings(key)" :key="binding.account_id" class="mt-2 space-y-1 text-xs"><p :class="binding.pricing_error ? 'text-amber-600' : 'text-gray-500'">{{ binding.name }} · {{ binding.pricing_ready ? `已匹配定价：${binding.pricing_group}` : binding.pricing_error || '等待自动匹配分组与定价' }}</p><div class="flex gap-3"><router-link class="text-primary-600 underline" :to="accountSettingsLink(binding.account_id)">账号设置 / 倍率</router-link><button class="text-amber-700 underline" :disabled="busy" @click="unbindAccount(binding.account_id)">解除绑定</button></div></div>
-                  </td><td class="p-2"><div class="flex whitespace-nowrap gap-3"><button class="text-primary-600 underline" :disabled="busy" @click="reveal(key)">查看 Key</button><button class="text-primary-600 underline" :disabled="busy" @click="prepareImport(key)">{{ imported(key) ? '已导入 / 再次打开' : '添加为账号' }}</button></div></td>
+                  <td class="p-2">{{ key.name || `#${key.id}` }}<div v-if="keyPlatforms(key).length" class="mt-2 flex flex-wrap gap-1" aria-label="已绑定账号的平台"><span v-for="platform in keyPlatforms(key)" :key="platform" class="inline-flex items-center gap-1 whitespace-nowrap rounded-md px-2 py-1 text-xs font-medium" :class="platformBadgeLightClass(platform)"><PlatformIcon :platform="platform" size="xs" />{{ platformLabel(platform) }}</span></div></td><td class="p-2">{{ key.group || key.group_id || '—' }}</td><td class="p-2"><span class="inline-flex whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-medium" :class="keyEnabled(key) ? 'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400' : 'bg-gray-100 text-gray-500 dark:bg-dark-700 dark:text-gray-400'">{{ keyEnabled(key) ? '启用' : '禁用' }}</span></td>
+                  <td class="p-2"><div class="flex gap-2"><select v-model.number="rowBindings[key.id]" class="input min-w-48" :aria-label="`${key.name || key.id} 的本地账号`" :disabled="busy"><option :value="0">选择本地 API Key 账号</option><option v-for="account in localAccountOptions" :key="account.id" :value="account.id">{{ account.name }} · {{ account.platform }}{{ bindingOwner(account.id) ? ` · ${bindingOwner(account.id)}` : '' }}</option></select><button class="btn shrink-0" :class="selectedBinding(key) ? 'btn-danger' : 'btn-primary'" :disabled="busy || !rowBindings[key.id]" @click="toggleKeyBinding(key)">{{ selectedBinding(key) ? '解绑' : '绑定' }}</button></div></td>
+                  <td class="p-2"><div class="flex max-w-48 flex-wrap items-center gap-x-3 gap-y-2"><button class="whitespace-nowrap text-primary-600 underline" :disabled="busy" @click="reveal(key)">查看 Key</button><button v-if="!keyBindings(key).length" class="whitespace-nowrap text-primary-600 underline" :disabled="busy" @click="prepareImport(key)">添加为账号</button><router-link v-for="binding in keyBindings(key)" :key="binding.account_id" class="whitespace-nowrap text-primary-600 underline" :title="binding.name" :to="accountSettingsLink(binding.account_id)">账号设置 / 倍率</router-link></div></td>
                 </tr></tbody>
               </table></div>
               <p v-if="!keys.items.length" class="text-sm text-gray-500">{{ keysLoading ? '正在读取…' : keysLoaded ? '暂无上游 Key' : 'Key 列表暂不可用，请刷新重试' }}</p>
               <p v-else class="text-xs text-gray-500">{{ keys.items.length }} 个 Key · 绑定后自动识别上游分组并同步倍率，无法匹配时可进入账号设置处理。</p>
-              <div v-if="unmatchedBindings.length" class="space-y-2 rounded-lg bg-gray-50 p-3 dark:bg-dark-900/50"><p class="text-xs text-gray-500">以下账号尚未对应到当前 Key 列表，请在上方相应行选择并绑定。</p><div v-for="binding in unmatchedBindings" :key="binding.account_id" class="flex flex-wrap items-center gap-3 text-xs"><span>{{ binding.name }} · {{ binding.platform }}</span><router-link class="text-primary-600 underline" :to="accountSettingsLink(binding.account_id)">账号设置 / 倍率</router-link><button class="text-amber-700 underline" :disabled="busy" @click="unbindAccount(binding.account_id)">解除绑定</button></div></div>
-              <div v-if="revealed" class="space-y-2 rounded-lg border border-amber-200 p-3 dark:border-amber-900"><p class="text-sm">{{ revealed.name }} · 60 秒后自动隐藏</p><code class="block break-all text-xs">{{ revealed.value }}</code><div class="flex gap-3"><button class="text-sm text-primary-600 underline" @click="copySecret">复制</button><button class="text-sm underline" @click="clearSecret">隐藏</button></div></div>
+              <div v-if="unmatchedBindings.length" class="space-y-2 rounded-lg bg-gray-50 p-3 dark:bg-dark-900/50"><p class="text-xs text-gray-500">以下账号尚未对应到当前 Key 列表，请在上方相应行选择并绑定。</p><div v-for="binding in unmatchedBindings" :key="binding.account_id" class="flex flex-wrap items-center gap-3 text-xs"><span>{{ binding.name }} · {{ binding.platform }}</span><router-link class="text-primary-600 underline" :to="accountSettingsLink(binding.account_id)">账号设置 / 倍率</router-link><button class="text-red-600 underline" :disabled="busy" @click="requestUnbind(binding.account_id)">解除绑定</button></div></div>
               <form v-if="importKey" class="space-y-4 rounded-lg border border-gray-200 p-4 dark:border-dark-600" @submit.prevent="doImport">
                 <h3 class="font-medium">将 {{ importKey.name || `#${importKey.id}` }} 添加为本地账号</h3>
                 <fieldset :disabled="busy" class="grid gap-3 sm:grid-cols-2">
@@ -88,6 +80,17 @@
         </section>
       </div>
     </div>
+    <BaseDialog :show="!!revealed" :title="revealed?.name ? `查看 Key · ${revealed.name}` : '查看 Key'" width="normal" close-on-click-outside @close="clearSecret">
+      <p class="mb-3 text-sm text-gray-500">60 秒后自动关闭</p>
+      <code class="block select-all break-all rounded-xl bg-gray-50 p-4 text-sm dark:bg-dark-900">{{ revealed?.value }}</code>
+      <p v-if="secretNotice" role="status" class="mt-3 text-sm text-green-700 dark:text-green-400">{{ secretNotice }}</p>
+      <template #footer><button type="button" class="btn btn-secondary" @click="clearSecret">关闭</button><button type="button" class="btn btn-primary" @click="copySecret">复制 Key</button></template>
+    </BaseDialog>
+    <BaseDialog :show="!!unbindTarget" title="确认解绑" width="narrow" close-on-click-outside @close="cancelUnbind">
+      <p class="text-sm text-gray-600 dark:text-gray-400">确认解除本地账号“{{ unbindTarget?.name }}”与此中转站 Key 的绑定？</p>
+      <p v-if="error" role="alert" class="mt-3 text-sm text-red-600">{{ error }}</p>
+      <template #footer><button type="button" class="btn btn-secondary" :disabled="busy" @click="cancelUnbind">取消</button><button type="button" class="btn btn-danger" :disabled="busy" @click="confirmUnbind">{{ busy ? '正在解绑…' : '确认解绑' }}</button></template>
+    </BaseDialog>
   </AppLayout>
 </template>
 
@@ -95,12 +98,16 @@
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import AppLayout from '@/components/layout/AppLayout.vue'
+import BaseDialog from '@/components/common/BaseDialog.vue'
+import PlatformIcon from '@/components/common/PlatformIcon.vue'
+import { platformBadgeLightClass, platformLabel } from '@/utils/platformColors'
 import WalletAmount from './WalletAmount.vue'
+import { notifyRelayWalletChanged } from './walletEvents'
 import { accountSettingsLink } from './accountEditor'
 import * as accountsAPI from '@/api/admin/accounts'
 import * as groupsAPI from '@/api/admin/groups'
 import type { AccountListItem, AdminGroup } from '@/types'
-import { relayAPI, rechargeURL, walletLow, type RelayAccount, type RelayForm, type RelayKey, type RelayKeyPage } from './api'
+import { relayAPI, rechargeURL, defaultRechargePath, walletLow, type RelayAccount, type RelayForm, type RelayKey, type RelayKeyPage } from './api'
 
 const route = useRoute()
 const router = useRouter()
@@ -116,7 +123,8 @@ const loading = ref(false)
 const error = ref('')
 const notice = ref('')
 const noticeAccount = ref(0)
-const draggedId = ref(0)
+const detailsRef = ref<HTMLElement | null>(null)
+const detailsMinHeight = ref(0)
 const blank = (): RelayForm => ({ name: '', provider: 'newapi', base_url: '', user_id: '', token: '', recharge_url: '', pinned: true, sort_order: 0, low_balance: '5', revision: 0 })
 const form = reactive<RelayForm>(blank())
 const keys = ref<RelayKeyPage>({ items: [], page: 1, total: 0 })
@@ -127,9 +135,12 @@ const importKey = ref<RelayKey | null>(null)
 const importForm = reactive({ name: '', platform: 'openai', base_url: '', concurrency: 3, rate_multiplier: 1, rate_sync_enabled: true, api_key: '', group_ids: [] as number[] })
 const localGroups = ref<AdminGroup[]>([])
 const localAccounts = ref<AccountListItem[]>([])
-const accountSearch = ref('')
+const keySnapshots = new Map<number, RelayKeyPage>()
 const rowBindings = reactive<Record<string, number>>({})
 const keyBindings = (key: RelayKey) => current.value?.bindings.filter(b => b.remote_key_id === key.id) || []
+const keyPlatforms = (key: RelayKey) => [...new Set(keyBindings(key).map(b => b.platform).filter(Boolean))]
+const keyEnabled = (key: RelayKey) => ['1', 'active'].includes(String(key.status).trim().toLowerCase())
+const selectedBinding = (key: RelayKey) => keyBindings(key).find(b => b.account_id === rowBindings[key.id])
 const unmatchedBindings = computed(() => current.value?.bindings.filter(b => !keys.value.items.some(k => k.id === b.remote_key_id)) || [])
 const localAccountOptions = computed(() => {
   const options = localAccounts.value.map(a => ({ id: a.id, name: a.name, platform: a.platform }))
@@ -138,6 +149,8 @@ const localAccountOptions = computed(() => {
 })
 function resetRowBindings(force = false) { for (const key of keys.value.items) if (force || rowBindings[key.id] === undefined) rowBindings[key.id] = keyBindings(key)[0]?.account_id || 0 }
 const revealed = ref<{ name: string; value: string } | null>(null)
+const unbindTarget = ref<{ relayId: number; accountId: number; name: string } | null>(null)
+const secretNotice = ref('')
 let secretTimer: ReturnType<typeof setTimeout> | undefined
 let secretGeneration = 0
 let alive = true
@@ -145,9 +158,9 @@ let keyGeneration = 0
 let keyController: AbortController | undefined
 const controller = new AbortController()
 const date = (value: string | null | undefined) => value ? new Date(value).toLocaleString() : '尚无'
-function clearSecret() { secretGeneration++; revealed.value = null; if (secretTimer) clearTimeout(secretTimer) }
+function clearSecret() { secretGeneration++; revealed.value = null; secretNotice.value = ''; if (secretTimer) clearTimeout(secretTimer) }
 function cancelImport() { importForm.api_key = ''; importKey.value = null }
-function resetDetails() { keyGeneration++; keyController?.abort(); keysLoading.value = false; keysLoaded.value = false; keys.value = { items: [], page: 1, total: 0 }; keysError.value = ''; for (const key of Object.keys(rowBindings)) delete rowBindings[key]; cancelImport(); clearSecret(); noticeAccount.value = 0 }
+function resetDetails() { keyGeneration++; keyController?.abort(); keysLoading.value = false; keysLoaded.value = false; keys.value = { items: [], page: 1, total: 0 }; keysError.value = ''; for (const key of Object.keys(rowBindings)) delete rowBindings[key]; cancelImport(); clearSecret(); unbindTarget.value = null; noticeAccount.value = 0 }
 async function reload() {
   loading.value = true
   try {
@@ -169,11 +182,36 @@ async function run(action: () => Promise<void>) {
   try { await action() } catch (e) { if (alive) error.value = (e as Error).message || '操作失败' }
   finally { busy.value = false }
 }
-function newRelay() { selectedId.value = 0; editing.value = true; Object.assign(form, blank()); resetDetails() }
-function selectRelay(value: RelayAccount) { if (selectedId.value === value.id) { editing.value = false; return }; resetDetails(); selectedId.value = value.id; editing.value = false }
+function newRelay() { selectedId.value = 0; editing.value = true; detailsMinHeight.value = 0; Object.assign(form, blank()); resetDetails() }
+function selectRelay(value: RelayAccount) {
+  if (selectedId.value === value.id) { editing.value = false; return }
+  // Reserve the outgoing height before replacing rows so bottom scroll does not clamp.
+  detailsMinHeight.value = Math.max(detailsMinHeight.value, detailsRef.value?.getBoundingClientRect().height || 0)
+  resetDetails(); selectedId.value = value.id; editing.value = false
+  const saved = keySnapshots.get(value.id)
+  if (saved) { keys.value = saved; keysLoaded.value = true; keysError.value = saved.last_error || ''; resetRowBindings(true) }
+}
+function walletOrderChanged() { void reload() }
+window.addEventListener('relay-wallet-order-changed', walletOrderChanged)
 function editRelay() { if (current.value) { Object.assign(form, blank(), current.value, { token: '' }); editing.value = true } }
-function saveRelay() { return run(async () => { const result = await relayAPI.save(selectedId.value, { ...form }); if (!alive) return; form.token = ''; selectedId.value = result.id; editing.value = false; await reload(); resetDetails(); void loadKeys(); notice.value = '中转站账号已保存' }) }
-function switchTab(value: string) { clearSecret(); cancelImport(); tab.value = value }
+function saveRelay() { return run(async () => { const result = await relayAPI.save(selectedId.value, { ...form }); if (!alive) return; form.token = ''; selectedId.value = result.id; editing.value = false; notifyRelayWalletChanged(result); await reload(); resetDetails(); void loadKeys(); notice.value = '中转站账号已保存' }) }
+function savePinned() {
+  const relay = current.value
+  if (!relay || relay.pinned === form.pinned) return
+  const pinned = form.pinned
+  return run(async () => {
+    try {
+      // Persist only this choice; other form edits still wait for Save.
+      const saved = await relayAPI.save(relay.id, { ...relay, token: '', pinned })
+      if (!alive) return
+      relays.value = relays.value.map(item => item.id === saved.id ? { ...item, ...saved, bindings: item.bindings } : item)
+      form.revision = saved.revision
+      notifyRelayWalletChanged(saved)
+      notice.value = pinned ? '已在顶部显示余额' : '已从顶部隐藏余额'
+    } catch (e) { form.pinned = relay.pinned; throw e }
+  })
+}
+function switchTab(value: string) { clearSecret(); cancelImport(); unbindTarget.value = null; tab.value = value }
 async function loadKeys(refresh = false) {
   if (!current.value || keysLoading.value) return
   const id = current.value.id; const generation = ++keyGeneration
@@ -188,7 +226,7 @@ async function loadKeys(refresh = false) {
       items.push(...next.items)
       if (next.last_error) value.last_error = next.last_error
     }
-    if (alive && generation === keyGeneration) { keys.value = { ...value, items }; keysLoaded.value = true; keysError.value = value.last_error ? `刷新异常，显示已保存的列表：${value.last_error}` : ''; resetRowBindings() }
+    if (alive && generation === keyGeneration) { keys.value = { ...value, items }; keySnapshots.set(id, keys.value); keysLoaded.value = true; keysError.value = value.last_error ? `刷新异常，显示已保存的列表：${value.last_error}` : ''; resetRowBindings() }
   }
   catch (e) { if (alive && generation === keyGeneration) keysError.value = (e as Error).message || 'Key 读取失败' }
   finally { if (generation === keyGeneration) keysLoading.value = false }
@@ -200,8 +238,7 @@ function reveal(key: RelayKey) { return run(async () => {
   if (!alive || generation !== secretGeneration || selectedId.value !== id || tab.value !== 'keys') return
   revealed.value = { name: key.name, value }; secretTimer = setTimeout(clearSecret, 60000)
 }) }
-async function copySecret() { if (!revealed.value) return; try { await navigator.clipboard.writeText(revealed.value.value); notice.value = 'Key 已复制' } catch { error.value = '复制失败，请手动复制' } }
-const imported = (key: RelayKey) => current.value?.bindings.some(b => b.remote_key_id === key.id)
+async function copySecret() { if (!revealed.value) return; try { await navigator.clipboard.writeText(revealed.value.value); secretNotice.value = 'Key 已复制' } catch { secretNotice.value = '复制失败，请手动复制' } }
 async function prepareImport(key: RelayKey) {
   clearSecret(); importKey.value = key
   Object.assign(importForm, { name: `${current.value?.name} · ${key.name || key.id}`.slice(0, 120), base_url: current.value?.base_url || '', rate_multiplier: 1, rate_sync_enabled: true, api_key: '', group_ids: [] })
@@ -216,24 +253,30 @@ function doImport() { return run(async () => {
   noticeAccount.value = value.account_id
   notice.value = value.existing ? '此 Key 已有关联账号，已保留原配置' : '已添加并绑定账号，后台将自动匹配上游分组与定价，并定时同步此 Key 的倍率'
 }) }
-async function loadLocalAccounts() { try { const value = await accountsAPI.list(1, 100, { type: 'apikey', search: accountSearch.value, lite: 'true' }, { signal: controller.signal }); if (alive) localAccounts.value = value.items } catch (e) { if (alive) error.value = (e as Error).message || '本地账号读取失败' } }
+async function loadLocalAccounts() {
+  try {
+    const options = { signal: controller.signal }; const filters = { type: 'apikey', lite: 'true' }
+    const first = await accountsAPI.list(1, 100, filters, options); const items = [...first.items]
+    for (let page = 2; page <= first.pages && alive; page++) { const next = await accountsAPI.list(page, 100, filters, options); items.push(...next.items) }
+    if (alive) localAccounts.value = items
+  } catch (e) { if (alive) error.value = (e as Error).message || '本地账号读取失败' }
+}
 function bindingOwner(account: number) { return relays.value.find(r => r.bindings.some(b => b.account_id === account))?.name }
 function bindKeyAccount(key: RelayKey) { return run(async () => { const account = rowBindings[key.id]; if (!account) return; await relayAPI.bind(selectedId.value, account, key.id); await reload(); resetRowBindings(true); notice.value = '关联已保存，后台将自动匹配上游分组与定价，并定时同步此 Key 的倍率' }) }
-function unbindAccount(id: number) { return run(async () => { await relayAPI.unbind(selectedId.value, id); await reload(); resetRowBindings(true) }) }
-function startDrag(event: DragEvent, id: number) { draggedId.value = id; if (event.dataTransfer) { event.dataTransfer.effectAllowed = 'move'; event.dataTransfer.setData('text/plain', String(id)) } }
-function dropRelay(target: number) {
-  const source = draggedId.value; draggedId.value = 0
-  if (!source || source === target || editing.value) return
-  return run(async () => {
-    const ids = relays.value.map(r => r.id); const from = ids.indexOf(source); const to = ids.indexOf(target)
-    if (from < 0 || to < 0) return
-    ids.splice(from, 1); ids.splice(to, 0, source)
-    await relayAPI.reorder(ids); await reload()
-    window.dispatchEvent(new Event('relay-wallet-order-changed')); notice.value = '显示顺序已保存'
-  })
+function toggleKeyBinding(key: RelayKey) { const binding = selectedBinding(key); return binding ? requestUnbind(binding.account_id) : bindKeyAccount(key) }
+function requestUnbind(accountId: number) {
+  const binding = current.value?.bindings.find(b => b.account_id === accountId)
+  if (!binding || busy.value) return
+  clearSecret(); error.value = ''; unbindTarget.value = { relayId: selectedId.value, accountId, name: binding.name }
 }
-function refreshWallet() { return run(async () => { try { await relayAPI.refresh(selectedId.value); notice.value = '余额已更新' } finally { await reload() } }) }
-function archiveRelay() { return run(async () => { if (!current.value) return; await relayAPI.archive(current.value.id, current.value.revision); selectedId.value = 0; resetDetails(); await reload(); notice.value = '中转站账号已归档' }) }
+function cancelUnbind() { if (!busy.value) unbindTarget.value = null }
+function confirmUnbind() {
+  const target = unbindTarget.value
+  if (!target || target.relayId !== selectedId.value) return
+  return run(async () => { await relayAPI.unbind(target.relayId, target.accountId); if (!alive) return; unbindTarget.value = null; await reload(); resetRowBindings(true); notice.value = '已解除绑定' })
+}
+function refreshWallet() { return run(async () => { try { const result = await relayAPI.refresh(selectedId.value); if (alive) notifyRelayWalletChanged(result); notice.value = '余额已更新' } finally { await reload() } }) }
+function archiveRelay() { return run(async () => { if (!current.value) return; const relay = current.value; await relayAPI.archive(relay.id, relay.revision); notifyRelayWalletChanged({ ...relay, pinned: false }); selectedId.value = 0; resetDetails(); await reload(); notice.value = '中转站账号已归档' }) }
 watch(() => importForm.platform, () => { importForm.group_ids = [] })
 watch(selectedId, () => { if (selectedId.value) void loadKeys() })
 onMounted(async () => {
@@ -241,6 +284,6 @@ onMounted(async () => {
   if (route.query.tab === 'pricing' && Number(route.query.account) > 0) { await router.replace(accountSettingsLink(Number(route.query.account))); return }
   await reload(); if (selectedId.value && !keysLoaded.value) void loadKeys(); void loadLocalAccounts()
 })
-const timer = setInterval(() => { if (!busy.value && !editing.value && !document.hidden) { void reload(); if (!importKey.value && !revealed.value) void loadKeys() } }, 60000)
-onBeforeUnmount(() => { alive = false; controller.abort(); keyController?.abort(); clearInterval(timer); cancelImport(); clearSecret() })
+const timer = setInterval(() => { if (!busy.value && !editing.value && !unbindTarget.value && !document.hidden) { void reload(); if (!importKey.value && !revealed.value) void loadKeys() } }, 60000)
+onBeforeUnmount(() => { alive = false; controller.abort(); keyController?.abort(); clearInterval(timer); cancelImport(); clearSecret(); window.removeEventListener('relay-wallet-order-changed', walletOrderChanged) })
 </script>

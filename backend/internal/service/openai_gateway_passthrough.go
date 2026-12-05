@@ -524,6 +524,7 @@ func (s *OpenAIGatewayService) forwardOpenAIPassthrough(
 		Usage:                         *usage,
 		Model:                         reqModel,
 		UpstreamModel:                 upstreamPassthroughModel,
+		ForkUpstreamCharge:            observedUpstreamResponseCharge(c),
 		UpstreamResponseModel:         observedUpstreamResponseModel(c),
 		UpstreamResponseModelConflict: observedUpstreamResponseModelConflict(c),
 		UpstreamResponseServiceTier:   observedUpstreamResponseServiceTier(c),

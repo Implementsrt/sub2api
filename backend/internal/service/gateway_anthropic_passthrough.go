@@ -282,6 +282,7 @@ func (s *GatewayService) forwardAnthropicAPIKeyPassthroughWithInput(
 		Usage:                         *usage,
 		Model:                         input.OriginalModel,
 		UpstreamModel:                 input.RequestModel,
+		ForkUpstreamCharge:            observedUpstreamResponseCharge(c),
 		UpstreamResponseModel:         observedUpstreamResponseModel(c),
 		UpstreamResponseModelConflict: observedUpstreamResponseModelConflict(c),
 		UpstreamResponseServiceTier:   observedUpstreamResponseServiceTier(c),

@@ -710,6 +710,7 @@ func partialStreamUsageResult(c *gin.Context, resp *http.Response, streamResult 
 		Usage:                         *streamResult.usage,
 		Model:                         model,
 		UpstreamModel:                 upstreamModel,
+		ForkUpstreamCharge:            observedUpstreamResponseCharge(c),
 		UpstreamResponseModel:         observedUpstreamResponseModel(c),
 		UpstreamResponseModelConflict: observedUpstreamResponseModelConflict(c),
 		UpstreamResponseServiceTier:   observedUpstreamResponseServiceTier(c),

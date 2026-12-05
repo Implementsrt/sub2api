@@ -10,26 +10,27 @@ import (
 )
 
 type RelayAccount struct {
-	ID              int64          `json:"id"`
-	Name            string         `json:"name"`
-	Provider        string         `json:"provider"`
-	BaseURL         string         `json:"base_url"`
-	UserID          string         `json:"user_id"`
-	Token           string         `json:"token,omitempty"`
-	RechargeURL     string         `json:"recharge_url"`
-	Pinned          bool           `json:"pinned"`
-	SortOrder       int            `json:"sort_order"`
-	LowBalance      string         `json:"low_balance"`
-	Revision        int64          `json:"revision"`
-	HasCredential   bool           `json:"has_credential"`
-	WalletBalance   *string        `json:"wallet_balance"`
-	WalletCheckedAt *time.Time     `json:"wallet_checked_at"`
-	WalletAttemptAt *time.Time     `json:"wallet_attempt_at"`
-	WalletError     string         `json:"wallet_error"`
-	NextWalletAt    time.Time      `json:"next_wallet_at"`
-	Bindings        []RelayBinding `json:"bindings"`
-	Credential      string         `json:"-"`
-	WalletForce     bool           `json:"-"`
+	ID               int64          `json:"id"`
+	Name             string         `json:"name"`
+	Provider         string         `json:"provider"`
+	BaseURL          string         `json:"base_url"`
+	UserID           string         `json:"user_id"`
+	Token            string         `json:"token,omitempty"`
+	RechargeURL      string         `json:"recharge_url"`
+	Pinned           bool           `json:"pinned"`
+	SortOrder        int            `json:"sort_order"`
+	LowBalance       string         `json:"low_balance"`
+	Revision         int64          `json:"revision"`
+	HasCredential    bool           `json:"has_credential"`
+	WalletBalance    *string        `json:"wallet_balance"`
+	WalletTodaySpent *string        `json:"wallet_today_spent"`
+	WalletCheckedAt  *time.Time     `json:"wallet_checked_at"`
+	WalletAttemptAt  *time.Time     `json:"wallet_attempt_at"`
+	WalletError      string         `json:"wallet_error"`
+	NextWalletAt     time.Time      `json:"next_wallet_at"`
+	Bindings         []RelayBinding `json:"bindings"`
+	Credential       string         `json:"-"`
+	WalletForce      bool           `json:"-"`
 }
 type RelayBinding struct {
 	PricingGroup string `json:"pricing_group"`

@@ -15,6 +15,7 @@ import (
 	coderws "github.com/coder/websocket"
 	"github.com/tidwall/gjson"
 
+	"github.com/Wei-Shaw/sub2api/internal/pkg/upstreamcharge"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/xai"
 )
 
@@ -34,6 +35,7 @@ type Usage struct {
 }
 
 type RelayResult struct {
+	ResponseCharge        *upstreamcharge.Charge
 	RequestModel          string
 	ResponseModel         string
 	ResponseModelConflict bool
@@ -51,6 +53,7 @@ type RelayResult struct {
 }
 
 type RelayTurnResult struct {
+	ResponseCharge        *upstreamcharge.Charge
 	RequestModel          string
 	ResponseModel         string
 	ResponseModelConflict bool
@@ -104,6 +107,7 @@ type RelayTraceEvent struct {
 }
 
 type relayState struct {
+	lastResponseCharge      *upstreamcharge.Charge
 	usage                   Usage
 	turnUsage               Usage
 	turnWroteDownstream     atomic.Bool
@@ -130,6 +134,7 @@ type relayExitSignal struct {
 }
 
 type observedUpstreamEvent struct {
+	responseCharge      *upstreamcharge.Charge
 	terminal            bool
 	eventType           string
 	responseID          string
@@ -143,6 +148,7 @@ type observedUpstreamEvent struct {
 }
 
 type relayTurnTiming struct {
+	responseCharge        upstreamcharge.Observer
 	startAt               time.Time
 	firstTokenMs          *int
 	firstResponseModel    string
@@ -799,6 +805,9 @@ func observeUpstreamMessage(
 		}
 	}
 	observeRelayTurnResponseModel(turnTiming, firstRelayResponseModel(message), isTerminalEvent(eventType))
+	if turnTiming != nil {
+		turnTiming.responseCharge.Observe(message)
+	}
 	if !isTerminalEvent(eventType) {
 		return observed
 	}
@@ -860,6 +869,8 @@ func finalizeObservedRelayTerminal(state *relayState, observed observedUpstreamE
 		state.lastResponseID = responseID
 		if turnTiming, ok := openAIWSRelayDeleteTurnTiming(state, responseID); ok {
 			observed.responseModel = relayTurnResponseModel(&turnTiming)
+			observed.responseCharge = turnTiming.responseCharge.Charge()
+			state.lastResponseCharge = observed.responseCharge
 			observed.responseConflict = turnTiming.responseModelConflict
 			observed.responseServiceTier = turnTiming.terminalResponseServiceTier
 			state.lastResponseModel = observed.responseModel
@@ -874,6 +885,7 @@ func finalizeObservedRelayTerminal(state *relayState, observed observedUpstreamE
 			observed.firstToken = openAIWSRelayCloneIntPtr(turnTiming.firstTokenMs)
 		}
 	} else {
+		state.lastResponseCharge = nil
 		state.consumePendingTurnStartedAt()
 		openAIWSRelayDiscardActiveTurnTiming(state)
 	}
@@ -897,6 +909,7 @@ func emitTurnComplete(
 		requestModel = state.currentRequestModel()
 	}
 	onTurnComplete(RelayTurnResult{
+		ResponseCharge:        observed.responseCharge,
 		RequestModel:          requestModel,
 		ResponseModel:         observed.responseModel,
 		ResponseModelConflict: observed.responseConflict,
@@ -1265,6 +1278,7 @@ func enrichResult(result *RelayResult, state *relayState, duration time.Duration
 	}
 	result.RequestModel = state.currentRequestModel()
 	result.ResponseModel = state.lastResponseModel
+	result.ResponseCharge = state.lastResponseCharge
 	result.ResponseModelConflict = state.responseConflict
 	result.ResponseServiceTier = state.lastResponseServiceTier
 	result.Usage = state.usage

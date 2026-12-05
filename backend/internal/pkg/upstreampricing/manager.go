@@ -31,7 +31,7 @@ func (m *Manager) Start() {
 		m.wg.Add(5)
 		go m.jobLoop()
 		go m.syncLoop()
-		go m.activityLoop()
+		go m.accountWalletLoop()
 		go m.relayWalletLoop()
 		go m.relayCatalogLoop()
 	})

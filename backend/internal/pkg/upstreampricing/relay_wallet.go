@@ -110,6 +110,14 @@ func (m *Manager) SyncRelayWallet(ctx context.Context, id int64, manual bool, no
 	if err != nil {
 		message = "余额刷新失败，请检查面板凭证、权限或站点状态"
 	}
+	if balance != nil {
+		// Missing statistics must never prevent publishing a valid wallet balance.
+		spendCtx, spendCancel := context.WithTimeout(ctx, 5*time.Second)
+		if spent, spendErr := m.Remote.relayTodaySpend(spendCtx, c, now); spendErr == nil {
+			_ = m.Store.saveRelayWalletSpend(ctx, *v, token, spent, now)
+		}
+		spendCancel()
+	}
 	res, publishErr := m.Store.DB.ExecContext(ctx, `UPDATE fork_relay_accounts SET wallet_balance=COALESCE($3,wallet_balance),
  wallet_checked_at=CASE WHEN $3::text IS NOT NULL THEN $4 ELSE wallet_checked_at END,
  wallet_attempt_at=$4,wallet_error=$5,lease_token=NULL,lease_until=NULL

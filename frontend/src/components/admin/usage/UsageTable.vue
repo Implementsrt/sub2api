@@ -235,16 +235,17 @@
               >{{ t('admin.usage.longContext') }}</span>
               <!-- Cost Detail Tooltip -->
               <div
+                data-testid="account-cost-details"
                 class="group relative"
                 @mouseenter="showTooltip($event, row)"
                 @mouseleave="hideTooltip"
               >
-                <div class="flex h-4 w-4 cursor-help items-center justify-center rounded-full bg-gray-100 transition-colors group-hover:bg-blue-100 dark:bg-gray-700 dark:group-hover:bg-blue-900/50">
-                  <Icon name="infoCircle" size="xs" class="text-gray-400 group-hover:text-blue-500 dark:text-gray-500 dark:group-hover:text-blue-400" />
+                <div class="flex h-4 w-4 cursor-help items-center justify-center rounded-full transition-colors" :class="showAccountBilling && accountBilling(row).mismatch ? 'bg-red-100 dark:bg-red-900/50' : 'bg-gray-100 group-hover:bg-blue-100 dark:bg-gray-700 dark:group-hover:bg-blue-900/50'">
+                  <Icon name="infoCircle" size="xs" :class="showAccountBilling && accountBilling(row).mismatch ? 'text-red-600 dark:text-red-400' : 'text-gray-400 group-hover:text-blue-500 dark:text-gray-500 dark:group-hover:text-blue-400'" />
                 </div>
               </div>
             </div>
-            <div v-if="showAccountBilling && row.account_rate_multiplier != null" class="mt-0.5 text-[11px] text-orange-500 dark:text-orange-400">
+            <div v-if="showAccountBilling && (row.account_rate_multiplier != null || accountBilling(row).actual !== null)" class="mt-0.5 text-[11px] text-orange-500 dark:text-orange-400">
               A ${{ accountBilled(row).toFixed(6) }}
             </div>
           </div>
@@ -550,13 +551,23 @@
             <div class="flex items-center justify-between gap-6">
               <span class="text-gray-400">{{ t('usage.accountBilled') }}</span>
               <span class="font-semibold text-green-400">
-                ${{ accountBilled({
-                  total_cost: tooltipData?.total_cost,
-                  account_stats_cost: tooltipData?.account_stats_cost,
-                  account_rate_multiplier: tooltipData?.account_rate_multiplier,
-                }).toFixed(8) }}
+                ${{ accountBilled(tooltipData ?? {}).toFixed(8) }}
               </span>
             </div>
+            <div class="flex items-center justify-between gap-6">
+              <span class="text-gray-400">费用来源</span>
+              <span class="text-white">{{ accountBilling(tooltipData ?? {}).actual === null ? '本地计算' : '上游响应' }}</span>
+            </div>
+            <template v-if="accountBilling(tooltipData ?? {}).mismatch">
+              <div class="flex items-center justify-between gap-6">
+                <span class="text-gray-400">本地计算</span>
+                <span class="text-white">${{ accountBilling(tooltipData ?? {}).local.toFixed(10) }}</span>
+              </div>
+              <div class="flex items-center justify-between gap-6 text-red-400">
+                <span>差异（上游 − 本地）</span>
+                <span>{{ accountBilling(tooltipData ?? {}).difference > 0 ? '+' : '−' }}${{ Math.abs(accountBilling(tooltipData ?? {}).difference).toFixed(10) }}</span>
+              </div>
+            </template>
           </template>
         </div>
         <div class="absolute right-full top-1/2 h-0 w-0 -translate-y-1/2 border-b-[6px] border-r-[6px] border-t-[6px] border-b-transparent border-r-gray-900 border-t-transparent dark:border-r-gray-800"></div>
@@ -573,6 +584,7 @@ import { formatDateTime, formatReasoningEffort, reasoningEffortValuesEqual } fro
 import { getTooltipPosition } from '@/utils/floatingPanel'
 import { formatCacheTokens, formatMultiplier } from '@/utils/formatters'
 import { formatTokenPricePerMillion } from '@/utils/usagePricing'
+import { accountBilled, accountBilling } from '@/extensions/personalUsage/accountBilling'
 import { getUsageServiceTierLabel } from '@/utils/usageServiceTier'
 import { resolveUsageRequestType } from '@/utils/usageRequestType'
 import {
@@ -605,14 +617,6 @@ import {
   textInputTokens,
   hasImageInputCost,
 } from '@/utils/imageUsage'
-
-/** Compute the account-billed cost for display: (account_stats_cost ?? total_cost) * rate_multiplier */
-function accountBilled(row: { total_cost?: number | null; account_stats_cost?: number | null; account_rate_multiplier?: number | null }): number {
-  const base = row.account_stats_cost != null ? row.account_stats_cost : (row.total_cost ?? 0)
-  const result = base * (row.account_rate_multiplier ?? 1)
-  return Number.isNaN(result) ? 0 : result
-}
-
 
 import DataTable from '@/components/common/DataTable.vue'
 import EmptyState from '@/components/common/EmptyState.vue'

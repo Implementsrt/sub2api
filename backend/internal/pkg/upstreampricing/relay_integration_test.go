@@ -56,6 +56,7 @@ func TestRelayMigrationWalletAndBindingsIntegration(t *testing.T) {
 	require.NoError(t, err)
 	migrate("255_fork_relay_accounts.sql")
 	migrate("257_fork_relay_key_confirmation.sql")
+	migrate("259_fork_relay_wallet_spend.sql")
 	relays, err := store.Relays(ctx)
 	require.NoError(t, err)
 	require.Len(t, relays, 2, "same domain must not merge wallets")
@@ -67,6 +68,10 @@ func TestRelayMigrationWalletAndBindingsIntegration(t *testing.T) {
 	fail, mutate := false, false
 	balance := "12.5"
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/v1/usage/stats" {
+			_ = json.NewEncoder(w).Encode(map[string]any{"data": map[string]string{"total_actual_cost": "1.236"}})
+			return
+		}
 		require.Equal(t, "/api/v1/auth/me", r.URL.Path)
 		calls++
 		if mutate {
@@ -117,6 +122,14 @@ func TestRelayMigrationWalletAndBindingsIntegration(t *testing.T) {
 	now := time.Now().Add(time.Second)
 	require.NoError(t, manager.SyncRelayWallet(ctx, relay.ID, false, now))
 	require.Equal(t, 1, calls)
+	wallets, err := store.Relays(ctx)
+	require.NoError(t, err)
+	require.NoError(t, store.LoadRelayWalletSpend(ctx, wallets, now))
+	for _, wallet := range wallets {
+		if wallet.ID == relay.ID {
+			require.Equal(t, "1.236", *wallet.WalletTodaySpent)
+		}
+	}
 	require.ErrorIs(t, manager.SyncRelayWallet(ctx, relay.ID, false, now.Add(time.Minute)), ErrBusy)
 	require.NoError(t, manager.SyncRelayWallet(ctx, relay.ID, false, now.Add(5*time.Minute)))
 	require.Equal(t, 1, calls, "idle cycle makes no remote call")

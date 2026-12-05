@@ -85,6 +85,7 @@ func (s *GeminiMessagesCompatService) forwardClaudeBodyAsChatCompletions(
 		Model  string `json:"model"`
 		Stream bool   `json:"stream"`
 	}
+	observer := beginUpstreamResponseModelObservation(c)
 	if err := json.Unmarshal(claudeBody, &req); err != nil {
 		return nil, s.writeChatCompletionsError(c, http.StatusBadRequest, "invalid_request_error", "Failed to parse request body")
 	}
@@ -268,7 +269,7 @@ func (s *GeminiMessagesCompatService) forwardClaudeBodyAsChatCompletions(
 		clientDisconnect = streamRes.clientDisconnect
 		streamFinished = streamRes.finished
 	} else if useUpstreamStream {
-		collected, usageObj, err := collectGeminiSSE(s.cfg, resp.Body, account.Type == AccountTypeOAuth)
+		collected, usageObj, _, err := collectGeminiSSEObserved(s.cfg, resp.Body, account.Type == AccountTypeOAuth, observer.responseCharge.Observe)
 		if err != nil {
 			return nil, s.writeChatCompletionsError(c, http.StatusBadGateway, "upstream_error", "Failed to read upstream stream")
 		}
@@ -303,20 +304,21 @@ func (s *GeminiMessagesCompatService) forwardClaudeBodyAsChatCompletions(
 	}
 
 	return &ForwardResult{
-		RequestID:        requestID,
-		UpstreamHeaders:  resp.Header,
-		Usage:            *usage,
-		Model:            originalModel,
-		UpstreamModel:    mappedModel,
-		Stream:           clientStream,
-		Duration:         time.Since(startTime),
-		FirstTokenMs:     firstTokenMs,
-		ReasoningEffort:  reasoningEffort,
-		ImageEndpoint:    imageCount > 0,
-		ImageCount:       imageCount,
-		ImageSize:        imageSize,
-		ImageInputSize:   imageInputSize,
-		ClientDisconnect: clientDisconnect,
+		ForkUpstreamCharge: observer.Charge(),
+		RequestID:          requestID,
+		UpstreamHeaders:    resp.Header,
+		Usage:              *usage,
+		Model:              originalModel,
+		UpstreamModel:      mappedModel,
+		Stream:             clientStream,
+		Duration:           time.Since(startTime),
+		FirstTokenMs:       firstTokenMs,
+		ReasoningEffort:    reasoningEffort,
+		ImageEndpoint:      imageCount > 0,
+		ImageCount:         imageCount,
+		ImageSize:          imageSize,
+		ImageInputSize:     imageInputSize,
+		ClientDisconnect:   clientDisconnect,
 
 		UpstreamPriceMultiplier: VertexUpstreamPriceMultiplier(account, mappedModel, ""),
 	}, nil
@@ -482,6 +484,9 @@ func (s *GeminiMessagesCompatService) handleChatCompletionsNonStreamingResponseF
 	}
 
 	var geminiResp map[string]any
+	if observer := upstreamResponseModelObserverFromContext(c); observer != nil {
+		observer.responseCharge.Observe(respBody)
+	}
 	if err := json.Unmarshal(respBody, &geminiResp); err != nil {
 		return nil, s.writeChatCompletionsError(c, http.StatusBadGateway, "upstream_error", "Failed to parse upstream response")
 	}
@@ -651,6 +656,9 @@ func (s *GeminiMessagesCompatService) handleChatCompletionsStreamingResponseFrom
 					}
 
 					var geminiResp map[string]any
+					if observer := upstreamResponseModelObserverFromContext(c); observer != nil {
+						observer.responseCharge.Observe(rawBytes)
+					}
 					if err := json.Unmarshal(rawBytes, &geminiResp); err == nil {
 						if firstChunk {
 							firstChunk = false

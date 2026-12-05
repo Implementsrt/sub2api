@@ -147,6 +147,32 @@ const baseImageRow = {
 }
 
 describe('admin UsageTable tooltip', () => {
+  it.each([
+    { amount: '0.3', mismatch: true, displayed: '0.300000', difference: '−$0.1000000000' },
+    { amount: '0', mismatch: true, displayed: '0.000000', difference: '−$0.4000000000' },
+    { amount: '0.4', mismatch: false, displayed: '0.400000', difference: '' },
+    { amount: null, mismatch: false, displayed: '0.400000', difference: '' },
+  ])('displays response account charge $amount with the matching cost warning', async ({ amount, mismatch, displayed, difference }) => {
+    const row = { ...baseImageRow, upstream_estimate: amount === null ? undefined : { status: 'pending', amount: null, response_charge: { amount, source: 'usage.cost' } } }
+    const wrapper = mount(UsageTable, {
+      props: { data: [row], columns: [] },
+      global: { stubs: { DataTable: DataTableStub, EmptyState: true, Icon: true, Teleport: true } },
+    })
+    try {
+      expect(wrapper.text()).toContain(`A $${displayed}`)
+      expect(wrapper.text()).toContain('$0.400000')
+      const trigger = wrapper.get('[data-testid="account-cost-details"]')
+      expect(trigger.html().includes('text-red-600')).toBe(mismatch)
+      await trigger.trigger('mouseenter')
+      await nextTick()
+      const tooltip = wrapper.get('.fixed').text()
+      expect(tooltip).toContain(amount === null ? '本地计算' : '上游响应')
+      expect(tooltip.includes('差异（上游 − 本地）')).toBe(mismatch)
+      if (mismatch) expect(tooltip).toContain(difference)
+    } finally {
+      wrapper.unmount()
+    }
+  })
   it('forwards personal extension cells and their row data', () => {
     const wrapper = mount(UsageTable, {
       props: { data: [{ ...baseImageRow, session_name: 'Test session' }], columns: [] },

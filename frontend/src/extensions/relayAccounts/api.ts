@@ -7,6 +7,7 @@ export interface RelayAccount {
   id: number; name: string; provider: 'newapi' | 'sub2api'; base_url: string; user_id: string
   recharge_url: string; pinned: boolean; sort_order: number; low_balance: string; revision: number
   has_credential: boolean; wallet_balance: string | null; wallet_checked_at: string | null
+  wallet_today_spent?: string | null
   wallet_attempt_at: string | null; wallet_error: string; next_wallet_at: string; bindings: RelayBinding[]
 }
 export interface RelayForm {
@@ -30,7 +31,15 @@ export const relayAPI = {
   async archive(id: number, revision: number) { await apiClient.post(`${path(id)}/archive`, { revision }) },
   async reorder(ids: number[]) { await apiClient.post('/admin/relay-accounts/reorder', { ids }) },
 }
-export function rechargeURL(relay: Pick<RelayAccount, 'recharge_url' | 'base_url'>) { return sanitizeUrl(relay.recharge_url || relay.base_url) }
+export function defaultRechargePath(provider: RelayAccount['provider']) { return provider === 'sub2api' ? '/purchase' : '/console/topup' }
+export function rechargeURL(relay: Pick<RelayAccount, 'recharge_url' | 'base_url' | 'provider'>) {
+  if (relay.recharge_url.trim()) return sanitizeUrl(relay.recharge_url)
+  const base = sanitizeUrl(relay.base_url)
+  if (!base) return ''
+  const url = new URL(base)
+  url.pathname = url.pathname.replace(/\/+$/, '') + defaultRechargePath(relay.provider); url.search = ''; url.hash = ''
+  return url.toString()
+}
 export function walletLow(relay: Pick<RelayAccount, 'wallet_balance' | 'low_balance'>) {
   return relay.wallet_balance !== null && Number.isFinite(Number(relay.wallet_balance)) && Number(relay.wallet_balance) <= Number(relay.low_balance)
 }
@@ -38,6 +47,7 @@ export function walletLabel(relay: Pick<RelayAccount, 'wallet_balance'>) {
   return formatWalletBalance(relay.wallet_balance)
 }
 export function walletHint(relay: RelayAccount) {
-  return [relay.name, relay.wallet_checked_at ? `余额更新于 ${new Date(relay.wallet_checked_at).toLocaleString()}` : '尚未同步余额', relay.wallet_error,
-    walletLow(relay) ? `余额低于提醒阈值 $${relay.low_balance}` : '', '每 5 分钟检查；上一周期无调用则跳过。点击打开充值页面。'].filter(Boolean).join('\n')
+  const updated = relay.wallet_checked_at ? new Date(relay.wallet_checked_at).toLocaleString() : '尚未同步'
+  const spent = relay.wallet_today_spent == null ? '暂不可用' : formatWalletBalance(relay.wallet_today_spent)
+  return `最后更新时间：${updated}\n今日消耗金额：${spent}`
 }

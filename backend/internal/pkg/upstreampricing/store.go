@@ -522,7 +522,7 @@ func (s *Store) Estimates(ctx context.Context, userID int64, ids []int64) (map[i
 		args = append(args, id)
 		slots = append(slots, fmt.Sprintf("$%d", len(args)))
 	}
-	rows, err := s.DB.QueryContext(ctx, `SELECT u.id,e.usage_id,e.estimate FROM usage_logs u LEFT JOIN fork_upstream_pricing_usage e ON e.usage_id=u.id WHERE ($1::bigint=0 OR u.user_id=$1) AND u.id IN (`+strings.Join(slots, ",")+`)`, args...)
+	rows, err := s.DB.QueryContext(ctx, `SELECT u.id,e.usage_id,e.estimate,e.payload FROM usage_logs u LEFT JOIN fork_upstream_pricing_usage e ON e.usage_id=u.id WHERE ($1::bigint=0 OR u.user_id=$1) AND u.id IN (`+strings.Join(slots, ",")+`)`, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -530,8 +530,8 @@ func (s *Store) Estimates(ctx context.Context, userID int64, ids []int64) (map[i
 	for rows.Next() {
 		var id int64
 		var evidenceID sql.NullInt64
-		var b []byte
-		if err = rows.Scan(&id, &evidenceID, &b); err != nil {
+		var b, payload []byte
+		if err = rows.Scan(&id, &evidenceID, &b, &payload); err != nil {
 			return nil, err
 		}
 		e := &Estimate{Status: "unavailable", Reason: "此记录尚无上游估算；历史记录不会按当前价格自动回算"}
@@ -543,6 +543,12 @@ func (s *Store) Estimates(ctx context.Context, userID int64, ids []int64) (map[i
 			if json.Unmarshal(b, e) != nil {
 				return nil, safeError("估算记录损坏")
 			}
+		}
+		// Response evidence is available even if local price estimation is pending
+		// or unavailable. It shares the same usage-log ownership filter above.
+		var usage Usage
+		if len(payload) > 0 && json.Unmarshal(payload, &usage) == nil {
+			e.ResponseCharge = usage.ResponseCharge.Validated()
 		}
 		out[id] = e
 	}

@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
+import { computed, defineComponent } from 'vue'
+import { useUsageHeaderRefresh } from '@/extensions/personalUsage/headerRefresh'
 
 import UsageView from '../UsageView.vue'
 import Select, { type SelectOption } from '@/components/common/Select.vue'
@@ -119,7 +121,10 @@ vi.mock('vue-i18n', async () => {
   }
 })
 
-const simpleStub = { template: '<div><slot /></div>' }
+const simpleStub = defineComponent({
+  setup() { const header = useUsageHeaderRefresh(); return { header, headerLoading: computed(() => header?.loading.value ?? false) } },
+  template: '<div><button v-if="header" data-header-refresh :disabled="headerLoading" @click="header.refresh">Refresh</button><slot /></div>',
+})
 const chartStub = { template: '<div />' }
 
 const usageLog = {
@@ -222,6 +227,19 @@ describe('user UsageView', () => {
     listMyErrorRequests.mockResolvedValue({ items: [], total: 0, page: 1, page_size: 20, pages: 0 })
     list.mockResolvedValue({ items: [{ id: 1, name: 'demo-key' }], total: 1, page: 1, page_size: 100, pages: 1 })
     getAvailable.mockResolvedValue([{ id: 1, name: 'default' }])
+  })
+
+  it('shares the page refresh action and loading state with the usage header', async () => {
+    const wrapper = mountUsageView(); await flushPromises()
+    let finish!: (value: unknown) => void
+    query.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
+    const before = query.mock.calls.length
+    await wrapper.get('[data-header-refresh]').trigger('click'); await flushPromises()
+    expect(query).toHaveBeenCalledTimes(before + 1)
+    expect(wrapper.get('[data-header-refresh]').attributes('disabled')).toBeDefined()
+    finish({ items: [], total: 0, pages: 0 }); await flushPromises()
+    expect(wrapper.get('[data-header-refresh]').attributes('disabled')).toBeUndefined()
+    wrapper.unmount()
   })
 
   it('applies session search consistently to rows, summary, models and charts', async () => {

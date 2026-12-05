@@ -57,12 +57,12 @@ describe('cached upstream wallet', () => {
     expect(wrapper.text()).toBe('$12.00')
     wrapper.unmount()
   })
-  it('shows schedule and failures separately from price scheduling', async () => {
+  it('keeps wallet scheduling without advertising removed detail synchronization', async () => {
     api.activity.mockResolvedValue({ ...fixture(), last_error: '明细同步失败', wallet_error: '钱包刷新失败' })
     const wrapper = mount(ActivityStatusPanel, { props: { accountId: 7 } }); await flushPromises()
     expect(wrapper.text()).toContain('每 5 分钟')
     expect(wrapper.text()).toContain('无本地调用则跳过')
-    expect(wrapper.text()).toContain('明细同步失败'); expect(wrapper.text()).toContain('钱包刷新失败')
+    expect(wrapper.text()).not.toContain('明细'); expect(wrapper.text()).toContain('钱包刷新失败')
     wrapper.unmount()
   })
 })

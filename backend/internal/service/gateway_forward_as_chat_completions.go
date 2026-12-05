@@ -373,6 +373,7 @@ func (s *GatewayService) handleCCBufferedFromAnthropic(
 		_ = resp.Body.Close()
 		writeGatewayCCError(c, http.StatusBadGateway, "server_error", failure.message)
 		return &ForwardResult{
+			ForkUpstreamCharge:            observer.Charge(),
 			UpstreamResponseModel:         observer.Model(),
 			UpstreamResponseModelConflict: observer.Conflict(),
 			UpstreamResponseServiceTier:   observer.ServiceTier(),
@@ -413,6 +414,7 @@ func (s *GatewayService) handleCCBufferedFromAnthropic(
 	}
 
 	return &ForwardResult{
+		ForkUpstreamCharge:            observer.Charge(),
 		UpstreamResponseModel:         observer.Model(),
 		UpstreamResponseModelConflict: observer.Conflict(),
 		UpstreamResponseServiceTier:   observer.ServiceTier(),
@@ -466,6 +468,7 @@ func (s *GatewayService) handleCCStreamingFromAnthropic(
 
 	resultWithUsage := func() *ForwardResult {
 		return &ForwardResult{
+			ForkUpstreamCharge:            observer.Charge(),
 			UpstreamResponseModel:         observer.Model(),
 			UpstreamResponseModelConflict: observer.Conflict(),
 			UpstreamResponseServiceTier:   observer.ServiceTier(),

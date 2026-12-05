@@ -11,6 +11,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/Wei-Shaw/sub2api/internal/pkg/upstreamcharge"
 )
 
 type Config struct {
@@ -69,36 +71,38 @@ type Catalog struct {
 }
 
 type Usage struct {
-	AccountID          int64     `json:"account_id"`
-	AccountFingerprint string    `json:"account_fingerprint"`
-	Model              string    `json:"model"`
-	PricingAt          time.Time `json:"pricing_at"`
-	Input              int       `json:"input"`
-	Output             int       `json:"output"`
-	CacheRead          int       `json:"cache_read"`
-	CacheWrite         int       `json:"cache_write"`
-	CacheWrite5m       int       `json:"cache_write_5m"`
-	CacheWrite1h       int       `json:"cache_write_1h"`
-	CacheWrite30m      int       `json:"cache_write_30m"`
-	CacheWrite12h      int       `json:"cache_write_12h"`
-	ServiceTier        string    `json:"service_tier,omitempty"`
-	ExtraUnits         bool      `json:"extra_units"`
+	ResponseCharge     *upstreamcharge.Charge `json:"response_charge,omitempty"`
+	AccountID          int64                  `json:"account_id"`
+	AccountFingerprint string                 `json:"account_fingerprint"`
+	Model              string                 `json:"model"`
+	PricingAt          time.Time              `json:"pricing_at"`
+	Input              int                    `json:"input"`
+	Output             int                    `json:"output"`
+	CacheRead          int                    `json:"cache_read"`
+	CacheWrite         int                    `json:"cache_write"`
+	CacheWrite5m       int                    `json:"cache_write_5m"`
+	CacheWrite1h       int                    `json:"cache_write_1h"`
+	CacheWrite30m      int                    `json:"cache_write_30m"`
+	CacheWrite12h      int                    `json:"cache_write_12h"`
+	ServiceTier        string                 `json:"service_tier,omitempty"`
+	ExtraUnits         bool                   `json:"extra_units"`
 }
 
 type Estimate struct {
-	Status     string    `json:"status"`
-	Amount     *string   `json:"amount"`
-	Reason     string    `json:"reason,omitempty"`
-	VersionID  int64     `json:"version_id,omitempty"`
-	Source     string    `json:"source,omitempty"`
-	Group      string    `json:"group,omitempty"`
-	Multiplier string    `json:"multiplier,omitempty"`
-	Model      string    `json:"model,omitempty"`
-	PricingAt  time.Time `json:"pricing_at,omitempty"`
-	SyncedAt   time.Time `json:"synced_at,omitempty"`
-	Price      *Price    `json:"price,omitempty"`
-	Usage      *Usage    `json:"usage,omitempty"`
-	Stale      bool      `json:"stale"`
+	ResponseCharge *upstreamcharge.Charge `json:"response_charge,omitempty"`
+	Status         string                 `json:"status"`
+	Amount         *string                `json:"amount"`
+	Reason         string                 `json:"reason,omitempty"`
+	VersionID      int64                  `json:"version_id,omitempty"`
+	Source         string                 `json:"source,omitempty"`
+	Group          string                 `json:"group,omitempty"`
+	Multiplier     string                 `json:"multiplier,omitempty"`
+	Model          string                 `json:"model,omitempty"`
+	PricingAt      time.Time              `json:"pricing_at,omitempty"`
+	SyncedAt       time.Time              `json:"synced_at,omitempty"`
+	Price          *Price                 `json:"price,omitempty"`
+	Usage          *Usage                 `json:"usage,omitempty"`
+	Stale          bool                   `json:"stale"`
 }
 
 var decimalPattern = regexp.MustCompile(`^(?:0|[1-9][0-9]{0,12})(?:\.[0-9]{1,18})?$`)
