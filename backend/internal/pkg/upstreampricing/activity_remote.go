@@ -96,6 +96,7 @@ func (r *Remote) activityRecords(ctx context.Context, c Config, start, end time.
 }
 
 func (r *Remote) wallet(ctx context.Context, c Config) (string, error) {
+	r = r.forWallet()
 	switch c.Provider {
 	case "newapi":
 		return r.newAPIWallet(ctx, c)

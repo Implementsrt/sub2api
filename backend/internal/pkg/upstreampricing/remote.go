@@ -19,6 +19,7 @@ import (
 type Remote struct {
 	Client         *http.Client
 	OfficialPrices func() []Price
+	walletClient   *http.Client
 }
 
 func NewRemote(proxyURL string) *Remote {
@@ -28,7 +29,9 @@ func NewRemote(proxyURL string) *Remote {
 			t.Proxy = http.ProxyURL(p)
 		}
 	}
-	return &Remote{Client: &http.Client{Transport: t, Timeout: 15 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return safeError("定价接口不接受跳转") }}}
+	r := &Remote{Client: &http.Client{Transport: t, Timeout: 15 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return safeError("定价接口不接受跳转") }}}
+	r.walletClient = newWalletClient(r.Client, proxyURL)
+	return r
 }
 
 func ValidateConfig(c *Config) error {

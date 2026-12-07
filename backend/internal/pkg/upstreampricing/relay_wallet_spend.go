@@ -16,6 +16,7 @@ func relayWalletIdentity(relay RelayAccount) string {
 // Daily spend is read from the panel, including calls made outside this proxy.
 // Both providers use the same Asia/Shanghai day as the station usage extension.
 func (r *Remote) relayTodaySpend(ctx context.Context, c Config, now time.Time) (string, error) {
+	r = r.forWallet()
 	start, _ := activityWindow(now, nil, false)
 	day := start.Format("2006-01-02")
 	if c.Provider == "sub2api" {

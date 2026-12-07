@@ -74,6 +74,7 @@
               <p v-if="current.wallet_error" class="text-amber-700">{{ current.wallet_error }}</p>
               <p class="text-gray-500">后台每 5 分钟检查一次；上一周期所有绑定账号都没有上游调用时跳过余额查询。首次添加、重新绑定和手动刷新可立即查询。充值后无调用时，可使用“刷新余额”确认到账。</p>
               <p class="text-gray-500">余额同步独立于价格自动同步开关。同步失败保留上次余额和成功时间。</p>
+              <p class="text-gray-500">余额和今日消耗默认通过代理同步；本机面板默认直连。</p>
               <button class="btn btn-secondary text-amber-700" :disabled="busy || !!current.bindings.length" @click="archiveRelay">归档中转站账号</button><p class="text-xs text-gray-500">解除全部绑定后可归档；历史定价记录保留。</p>
             </div>
           </template>
