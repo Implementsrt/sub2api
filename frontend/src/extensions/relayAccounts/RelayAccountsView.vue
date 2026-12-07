@@ -10,13 +10,23 @@
       <router-link v-if="noticeAccount" class="inline-block text-sm text-primary-600 underline" :to="accountSettingsLink(noticeAccount)">查看账号设置 / 倍率</router-link>
       <div class="grid gap-5 xl:grid-cols-[18rem,minmax(0,1fr)]">
         <aside class="space-y-2" aria-label="中转站账号列表">
-          <button v-for="relay in relays" :key="relay.id" class="w-full rounded-xl border p-4 text-left transition-colors" :class="selectedId === relay.id ? 'border-primary-500 bg-primary-50 dark:bg-primary-900/20' : 'border-gray-200 bg-white dark:border-dark-600 dark:bg-dark-800'" :disabled="busy" @click="selectRelay(relay)">
-            <span class="flex items-start justify-between gap-2"><span class="min-w-0 truncate font-medium">{{ relay.name }}</span><span class="shrink-0 text-right text-[10px] leading-4 text-gray-400" title="余额最后更新时间"><span class="block">最后更新</span><time :datetime="relay.wallet_checked_at || undefined">{{ date(relay.wallet_checked_at) }}</time></span></span>
-            <span class="mt-1 block truncate text-xs text-gray-500">{{ relay.base_url }}</span>
-            <WalletAmount class="mt-3" :balance="relay.wallet_balance" :currency="walletCurrency(relay.provider)" :low="walletLow(relay)" :error="!!relay.wallet_error" />
-            <span class="mt-2 block text-xs text-gray-500">{{ relay.bindings.length }} 个关联 Key 账号 · {{ relay.pinned ? '顶部显示' : '顶部隐藏' }}</span>
-            <span v-if="relay.wallet_error" class="mt-1 block text-xs text-amber-600">余额同步异常</span>
-          </button>
+          <div v-for="relay in relays" :key="relay.id" class="relative">
+            <button type="button" class="w-full rounded-xl border p-4 text-left transition-colors" :class="selectedId === relay.id ? 'border-primary-500 bg-primary-50 dark:bg-primary-900/20' : 'border-gray-200 bg-white dark:border-dark-600 dark:bg-dark-800'" :aria-current="selectedId === relay.id" :disabled="busy" @click="selectRelay(relay)">
+              <span class="flex items-start justify-between gap-2"><span class="min-w-0 truncate font-medium">{{ relay.name }}</span><span class="shrink-0 text-right text-[10px] leading-4 text-gray-400" title="余额最后更新时间"><span class="block">最后更新</span><time :datetime="relay.wallet_checked_at || undefined">{{ date(relay.wallet_checked_at) }}</time></span></span>
+              <span class="mt-1 block truncate text-xs text-gray-500">{{ relay.base_url }}</span>
+              <WalletAmount class="mt-3" :balance="relay.wallet_balance" :currency="walletCurrency(relay.provider)" :low="walletLow(relay)" :error="!!relay.wallet_error" />
+              <span class="mt-2 block pr-16 text-xs text-gray-500">{{ relay.bindings.length }} 个关联 Key 账号</span>
+              <span v-if="relay.wallet_error" class="mt-1 block pr-16 text-xs text-amber-600">余额同步异常</span>
+            </button>
+            <button
+              type="button"
+              class="absolute bottom-3 right-3 rounded-md border border-gray-300 bg-white px-2.5 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary-500 disabled:opacity-50 dark:border-dark-500 dark:bg-dark-800 dark:text-gray-200 dark:hover:bg-dark-700"
+              :aria-label="`${relay.pinned ? '隐藏' : '显示'}顶部余额：${relay.name}`"
+              :title="relay.pinned ? '从顶部隐藏余额' : '在顶部显示余额'"
+              :disabled="busy"
+              @click="savePinned(relay, !relay.pinned)"
+            >{{ relay.pinned ? '隐藏' : '显示' }}</button>
+          </div>
           <p v-if="!relays.length && !loading" class="p-4 text-sm text-gray-500">暂无中转站账号，请先添加。</p>
         </aside>
         <section ref="detailsRef" class="min-w-0 space-y-5" :style="detailsMinHeight ? { minHeight: `${detailsMinHeight}px` } : undefined">
@@ -30,7 +40,7 @@
               <label v-if="form.provider !== 'aicoming'" class="text-sm">面板访问令牌<input v-model="form.token" class="input mt-1" type="password" autocomplete="new-password" :placeholder="current?.has_credential ? '已加密保存；留空保留原凭证' : '用于读取面板的令牌，与模型调用 Key 不同'" :required="!current?.has_credential || current?.provider !== form.provider" /></label>
               <label class="text-sm">充值页面<input v-model.trim="form.recharge_url" class="input mt-1" type="url" :placeholder="`留空时打开默认充值页 ${defaultRechargePath(form.provider)}`" /></label>
               <label class="text-sm">低余额提醒阈值（{{ walletCurrency(form.provider) }}）<input v-model.trim="form.low_balance" class="input mt-1" inputmode="decimal" required /></label>
-              <label class="flex items-center gap-2 text-sm"><input v-model="form.pinned" type="checkbox" @change="savePinned" />在顶部显示余额</label>
+              <label class="flex items-center gap-2 text-sm"><input v-model="form.pinned" type="checkbox" @change="current && savePinned(current, form.pinned)" />在顶部显示余额</label>
             </fieldset>
             <p v-if="form.provider === 'aicoming'" class="text-xs text-gray-500">保存后绑定已配置 AIComing 调用 Key 的本地账号。余额使用最早绑定的账号查询，价格和官方折扣读取公开目录。</p>
             <p v-else class="text-xs text-gray-500">面板凭证加密保存，不会替换绑定账号的模型调用 Key。修改站点或登录身份前，请先解除绑定。</p>
@@ -58,7 +68,7 @@
             <div v-if="tab === 'keys' && current.provider === 'aicoming'" class="card space-y-4 p-5">
               <p class="text-sm text-gray-500">在账号管理创建 AIComing API Key 账号后，可在这里绑定。同一个钱包下的账号可共用一条中转站记录。</p>
               <div class="flex gap-2">
-                <select v-model.number="aiComingAccount" class="input" aria-label="选择本地 AIComing API Key 账号"><option :value="0">选择本地 API Key 账号</option><option v-for="account in localAccountOptions.filter(a => !bindingOwner(a.id))" :key="account.id" :value="account.id">{{ account.name }} · {{ account.platform }}</option></select>
+                <select v-model.number="aiComingAccount" class="input" aria-label="选择本地 AIComing API Key 账号"><option :value="0">选择本地 API Key 账号</option><option v-for="account in localAccountOptions.filter(a => !bindingOwner(a.id))" :key="account.id" :value="account.id">{{ accountOptionLabel(account) }}</option></select>
                 <button class="btn btn-primary shrink-0" :disabled="busy || !aiComingAccount" @click="bindAIComing">绑定</button>
               </div>
               <div v-for="binding in current.bindings" :key="binding.account_id" class="flex flex-wrap items-center gap-3 text-sm">
@@ -74,7 +84,7 @@
               <div class="overflow-x-auto"><table class="w-full text-left text-sm"><thead><tr class="border-b dark:border-dark-600"><th class="p-2">名称</th><th class="p-2">上游分组</th><th class="p-2">状态</th><th class="min-w-72 p-2">关联本地账号</th><th class="p-2">操作</th></tr></thead>
                 <tbody><tr v-for="key in keys.items" :key="key.id" class="border-b align-top dark:border-dark-700">
                   <td class="p-2">{{ key.name || `#${key.id}` }}<div v-if="keyPlatforms(key).length" class="mt-2 flex flex-wrap gap-1" aria-label="已绑定账号的平台"><span v-for="platform in keyPlatforms(key)" :key="platform" class="inline-flex items-center gap-1 whitespace-nowrap rounded-md px-2 py-1 text-xs font-medium" :class="platformBadgeLightClass(platform)"><PlatformIcon :platform="platform" size="xs" />{{ platformLabel(platform) }}</span></div></td><td class="p-2">{{ key.group || key.group_id || '—' }}</td><td class="p-2"><span class="inline-flex whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-medium" :class="keyEnabled(key) ? 'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400' : 'bg-gray-100 text-gray-500 dark:bg-dark-700 dark:text-gray-400'">{{ keyEnabled(key) ? '启用' : '禁用' }}</span></td>
-                  <td class="p-2"><div class="flex gap-2"><select v-model.number="rowBindings[key.id]" class="input min-w-48" :aria-label="`${key.name || key.id} 的本地账号`" :disabled="busy"><option :value="0">选择本地 API Key 账号</option><option v-for="account in localAccountOptions" :key="account.id" :value="account.id">{{ account.name }} · {{ account.platform }}{{ bindingOwner(account.id) ? ` · ${bindingOwner(account.id)}` : '' }}</option></select><button class="btn shrink-0" :class="selectedBinding(key) ? 'btn-danger' : 'btn-primary'" :disabled="busy || !rowBindings[key.id]" @click="toggleKeyBinding(key)">{{ selectedBinding(key) ? '解绑' : '绑定' }}</button></div></td>
+                  <td class="p-2"><div class="flex gap-2"><select v-model.number="rowBindings[key.id]" class="input min-w-48" :aria-label="`${key.name || key.id} 的本地账号`" :disabled="busy"><option :value="0">选择本地 API Key 账号</option><option v-for="account in localAccountOptions" :key="account.id" :value="account.id">{{ accountOptionLabel(account) }}</option></select><button class="btn shrink-0" :class="selectedBinding(key) ? 'btn-danger' : 'btn-primary'" :disabled="busy || !rowBindings[key.id]" @click="toggleKeyBinding(key)">{{ selectedBinding(key) ? '解绑' : '绑定' }}</button></div></td>
                   <td class="p-2"><div class="flex max-w-48 flex-wrap items-center gap-x-3 gap-y-2"><button class="whitespace-nowrap text-primary-600 underline" :disabled="busy" @click="reveal(key)">查看 Key</button><button v-if="!keyBindings(key).length" class="whitespace-nowrap text-primary-600 underline" :disabled="busy" @click="prepareImport(key)">添加为账号</button><router-link v-for="binding in keyBindings(key)" :key="binding.account_id" class="whitespace-nowrap text-primary-600 underline" :title="binding.name" :to="accountSettingsLink(binding.account_id)">账号设置 / 倍率</router-link></div></td>
                 </tr></tbody>
               </table></div>
@@ -245,20 +255,26 @@ function walletOrderChanged() { void reload() }
 window.addEventListener('relay-wallet-order-changed', walletOrderChanged)
 function editRelay() { if (current.value) { Object.assign(form, blank(), current.value, { token: '' }); editing.value = true } }
 function saveRelay() { return run(async () => { const result = await relayAPI.save(selectedId.value, { ...form }); if (!alive) return; form.token = ''; selectedId.value = result.id; editing.value = false; notifyRelayWalletChanged(result); await reload(); resetDetails(); void loadKeys(); notice.value = '中转站账号已保存' }) }
-function savePinned() {
-  const relay = current.value
-  if (!relay || relay.pinned === form.pinned) return
-  const pinned = form.pinned
+function savePinned(relay: RelayAccount, pinned: boolean) {
+  if (relay.pinned === pinned) return
   return run(async () => {
     try {
       // Persist only this choice; other form edits still wait for Save.
       const saved = await relayAPI.save(relay.id, { ...relay, token: '', pinned })
       if (!alive) return
+      listGeneration++
+      loading.value = false
       relays.value = relays.value.map(item => item.id === saved.id ? { ...item, ...saved, bindings: item.bindings } : item)
-      form.revision = saved.revision
+      if (editing.value && selectedId.value === saved.id) {
+        form.pinned = saved.pinned
+        form.revision = saved.revision
+      }
       notifyRelayWalletChanged(saved)
-      notice.value = pinned ? '已在顶部显示余额' : '已从顶部隐藏余额'
-    } catch (e) { form.pinned = relay.pinned; throw e }
+      notice.value = saved.pinned ? '已在顶部显示余额' : '已从顶部隐藏余额'
+    } catch (e) {
+      if (editing.value && selectedId.value === relay.id) form.pinned = relay.pinned
+      throw e
+    }
   })
 }
 function switchTab(value: string) { clearSecret(); cancelImport(); unbindTarget.value = null; tab.value = value }
@@ -311,7 +327,14 @@ async function loadLocalAccounts() {
     if (alive) localAccounts.value = items
   } catch (e) { if (alive) error.value = (e as Error).message || '本地账号读取失败' }
 }
-function bindingOwner(account: number) { return relays.value.find(r => r.bindings.some(b => b.account_id === account))?.name }
+function bindingOwner(account: number) { return relays.value.find(r => r.bindings.some(b => b.account_id === account)) }
+function accountOptionLabel(account: { id: number; name: string; platform: string }) {
+  const segments = account.name.split('·').map(segment => segment.trim().toLowerCase())
+  const showPlatform = account.platform && !segments.includes(account.platform.toLowerCase())
+  const owner = bindingOwner(account.id)
+  const otherStation = owner && owner.id !== selectedId.value ? `已绑定 ${owner.name}` : ''
+  return [account.name, showPlatform ? account.platform : '', otherStation].filter(Boolean).join(' · ')
+}
 function bindAIComing() { return run(async () => {
   await relayAPI.bind(selectedId.value, aiComingAccount.value)
   aiComingAccount.value = 0

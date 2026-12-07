@@ -96,7 +96,7 @@ describe('station logins and per-Key account settings', () => {
     expect(changed).toHaveBeenCalledTimes(1)
     expect((changed.mock.calls[0]![0] as CustomEvent).detail).toBe(2)
     expect(wrapper.find('[role="dialog"]').exists()).toBe(false)
-    expect(wrapper.findAll('aside button')).toHaveLength(1)
+    expect(wrapper.findAll('aside button[aria-current]')).toHaveLength(1)
     expect(wrapper.text()).toContain('中转站账号已删除')
     expect(api.keys).toHaveBeenLastCalledWith(1, 1, expect.any(AbortSignal), false)
     window.removeEventListener('relay-deleted', changed); wrapper.unmount()
@@ -111,7 +111,7 @@ describe('station logins and per-Key account settings', () => {
     await button(wrapper, '删除').trigger('click'); await flushPromises()
     await button(wrapper, '确认删除').trigger('click'); await flushPromises()
     expect(wrapper.get('[role="dialog"]').text()).toContain('请先解除全部 Key 绑定')
-    expect(wrapper.findAll('aside button')).toHaveLength(1)
+    expect(wrapper.findAll('aside button[aria-current]')).toHaveLength(1)
     wrapper.unmount()
   })
 
@@ -122,7 +122,7 @@ describe('station logins and per-Key account settings', () => {
     await flushPromises()
     await button(wrapper, '删除').trigger('click'); await flushPromises()
     await button(wrapper, '确认删除').trigger('click'); await flushPromises()
-    expect(wrapper.findAll('aside button')).toHaveLength(0)
+    expect(wrapper.findAll('aside button[aria-current]')).toHaveLength(0)
     expect(wrapper.get('form').text()).toContain('充值页面')
     expect(wrapper.text()).toContain('中转站账号已删除')
     wrapper.unmount()
@@ -147,6 +147,58 @@ describe('station logins and per-Key account settings', () => {
     expect((wrapper.get('input[type="checkbox"]').element as HTMLInputElement).checked).toBe(false)
     expect(changed).toHaveBeenCalledTimes(1)
     window.removeEventListener(relayWalletChangedEvent, changed); wrapper.unmount()
+  })
+
+  it('toggles another station from the sidebar without switching the station being edited', async () => {
+    const other = { ...relay, id: 2, name: '另一登录', bindings: [] }
+    api.save.mockResolvedValueOnce({ ...other, pinned: false, revision: 2 })
+    api.save.mockRejectedValueOnce(new Error('保存失败'))
+    api.save.mockResolvedValueOnce({ ...other, pinned: true, revision: 3 })
+    const changed = vi.fn()
+    window.addEventListener(relayWalletChangedEvent, changed)
+    const router = await routerAt('/admin/relay-accounts')
+    const wrapper = mount(RelayAccountsView, { global: { plugins: [router], stubs: { AppLayout: { template: '<div><slot /></div>' } } } })
+    await flushPromises()
+    await button(wrapper, '编辑').trigger('click')
+    const name = wrapper.get<HTMLInputElement>('input[maxlength="120"]')
+    await name.setValue('尚未保存的名字')
+    await wrapper.get('[aria-label="隐藏顶部余额：另一登录"]').trigger('click')
+    await flushPromises()
+    expect(api.save).toHaveBeenCalledWith(2, expect.objectContaining({ name: '另一登录', pinned: false, token: '', revision: 1 }))
+    expect(name.element.value).toBe('尚未保存的名字')
+    expect(wrapper.get<HTMLInputElement>('input[type="checkbox"]').element.checked).toBe(true)
+    expect(changed).toHaveBeenCalledTimes(1)
+    expect((changed.mock.calls[0]![0] as CustomEvent).detail).toMatchObject({ id: 2, pinned: false, revision: 2 })
+
+    const show = wrapper.get('[aria-label="显示顶部余额：另一登录"]')
+    await show.trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[role="alert"]').text()).toContain('保存失败')
+    expect(changed).toHaveBeenCalledTimes(1)
+    await show.trigger('click')
+    await flushPromises()
+    expect(api.save).toHaveBeenLastCalledWith(2, expect.objectContaining({ pinned: true, revision: 2 }))
+    expect(wrapper.get('[aria-label="隐藏顶部余额：另一登录"]').text()).toBe('隐藏')
+    window.removeEventListener(relayWalletChangedEvent, changed)
+    wrapper.unmount()
+  })
+
+  it('avoids repeating platform and current station in binding options', async () => {
+    const currentBinding = { ...relay.bindings[0]!, name: '奶龙 · gemini', platform: 'gemini' }
+    const otherBinding = { ...currentBinding, account_id: 9, name: '另一个账号' }
+    api.list.mockResolvedValue([
+      { ...relay, name: '奶龙', bindings: [currentBinding] },
+      { ...relay, id: 2, name: '另一登录', bindings: [otherBinding] },
+    ])
+    api.keys.mockResolvedValue({ items: [{ id: '11', name: 'Gemini Key', status: 'active' }], total: 1, page: 1 })
+    api.localAccounts.mockResolvedValue({ items: [{ id: 9, name: otherBinding.name, platform: otherBinding.platform }], pages: 1 })
+    const router = await routerAt('/admin/relay-accounts')
+    const wrapper = mount(RelayAccountsView, { global: { plugins: [router], stubs: { AppLayout: { template: '<div><slot /></div>' } } } })
+    await flushPromises()
+    const options = wrapper.get('tbody select').findAll('option')
+    expect(options.find(option => option.element.value === '7')?.text()).toBe('奶龙 · gemini')
+    expect(options.find(option => option.element.value === '9')?.text()).toBe('另一个账号 · gemini · 已绑定 另一登录')
+    wrapper.unmount()
   })
 
   it('keeps only account settings for already bound Keys', async () => {
@@ -196,10 +248,10 @@ describe('station logins and per-Key account settings', () => {
     vi.spyOn(section.element, 'getBoundingClientRect').mockReturnValue({ height: 1400 } as DOMRect)
     let finishSecond!: (value: unknown) => void
     api.keys.mockImplementationOnce(() => new Promise(resolve => { finishSecond = resolve }))
-    await wrapper.findAll('aside button')[1]!.trigger('click'); await flushPromises()
+    await wrapper.findAll('aside button[aria-current]')[1]!.trigger('click'); await flushPromises()
     expect((section.element as HTMLElement).style.minHeight).toBe('1400px')
     api.keys.mockImplementationOnce(() => new Promise(() => {}))
-    await wrapper.findAll('aside button')[0]!.trigger('click'); await flushPromises()
+    await wrapper.findAll('aside button[aria-current]')[0]!.trigger('click'); await flushPromises()
     expect(wrapper.get('tbody').text()).toContain('Key C')
     finishSecond({ items: [{ id: '99', name: '另一站的过期响应' }], total: 1, page: 1 }); await flushPromises()
     expect(wrapper.get('tbody').text()).not.toContain('过期响应')
@@ -240,7 +292,7 @@ describe('station logins and per-Key account settings', () => {
 		await button(wrapper, '添加为账号').trigger('click'); await flushPromises()
 		expect((wrapper.get('input[type="password"]').element as HTMLInputElement).value).toBe('')
 		await wrapper.get('input[type="password"]').setValue('sk-abcd-another-wxyz')
-		await wrapper.findAll('aside button')[1]!.trigger('click'); await flushPromises()
+		await wrapper.findAll('aside button[aria-current]')[1]!.trigger('click'); await flushPromises()
 		expect(wrapper.find('input[type="password"]').exists()).toBe(false)
 		wrapper.unmount()
 	})
