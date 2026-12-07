@@ -322,16 +322,15 @@ func TestOpenAIResponsesWebSocket_FirstFrameStickyHitContinuesWithPreviousRespon
 	require.Equal(t, "resp_ws_sticky_turn_1", gjson.GetBytes(secondUpstreamPayload, "previous_response_id").String())
 }
 
-func TestOpenAIResponsesWebSocket_GrokFirstFrameUnresolvedPreviousResponseIDRejectedByHTTPBridge(t *testing.T) {
+func TestOpenAIResponsesWebSocket_GrokFirstFramePreviousResponseIDNotRejectedByOpenAIStickyCheck(t *testing.T) {
 	got := runOpenAIResponsesWebSocketUsageLogCase(t, openAIResponsesWSUsageLogCase{
-		firstPayload:            `{"type":"response.create","model":"public-alias","previous_response_id":"resp_grok_prev_1","input":[{"type":"message","role":"user","content":"full history"}]}`,
-		group:                   compositeWSGroup("public-alias"),
-		accountPlatform:         service.PlatformGrok,
-		ingressMode:             service.OpenAIWSIngressModeCtxPool,
-		compositeResolver:       compositeWSResolver(service.PlatformGrok, service.CompositeRouteEndpointResponses, "grok-4.3"),
-		firstFrameCloseExpected: true,
-		closeReason:             "previous_response_id cannot be resolved on this connection",
+		firstPayload:      `{"type":"response.create","model":"public-alias","previous_response_id":"resp_grok_prev_1","input":[{"type":"message","role":"user","content":"full history"}]}`,
+		group:             compositeWSGroup("public-alias"),
+		accountPlatform:   service.PlatformGrok,
+		ingressMode:       service.OpenAIWSIngressModeCtxPool,
+		compositeResolver: compositeWSResolver(service.PlatformGrok, service.CompositeRouteEndpointResponses, "grok-4.3"),
 	})
-	require.Empty(t, got.upstreamPayloads)
-	require.Empty(t, got.clientEvents)
+	require.Len(t, got.upstreamPayloads, 1)
+	require.Equal(t, "grok-4.3", gjson.GetBytes(got.upstreamPayloads[0], "model").String())
+	require.Equal(t, "response.completed", gjson.GetBytes(got.clientEvents[0], "type").String())
 }

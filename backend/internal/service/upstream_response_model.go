@@ -71,6 +71,9 @@ func normalizeObservedUpstreamResponseModel(model string) string {
 }
 
 func (o *upstreamResponseModelObserver) ObserveOpenAI(payload []byte, eventType string) {
+	if o == nil {
+		return
+	}
 	o.responseCharge.Observe(payload)
 	model := firstValidTrimmedGJSONString(payload, "response.model", "model")
 	terminal := isUpstreamResponseModelTerminalEvent(eventType)
@@ -91,6 +94,9 @@ func (o *upstreamResponseModelObserver) ObserveOpenAI(payload []byte, eventType 
 }
 
 func (o *upstreamResponseModelObserver) ObserveAnthropic(payload []byte) {
+	if o == nil {
+		return
+	}
 	o.responseCharge.Observe(payload)
 	model := firstValidTrimmedGJSONString(payload, "message.model", "model")
 	o.Observe(model, false)
@@ -164,6 +170,9 @@ func normalizeObservedAnthropicSpeed(raw string) string {
 }
 
 func (o *upstreamResponseModelObserver) ObserveGemini(payload []byte) {
+	if o == nil {
+		return
+	}
 	o.responseCharge.Observe(payload)
 	model := firstValidTrimmedGJSONString(
 		payload,

@@ -7,6 +7,28 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestForkResponseChargeObservationWithoutObserver(t *testing.T) {
+	// Some forwarding paths have no optional observation context. Cost/model
+	// declarations must still pass through without interrupting the response.
+	var observer *upstreamResponseModelObserver
+	t.Run("openai", func(t *testing.T) {
+		require.NotPanics(t, func() {
+			observer.ObserveOpenAI([]byte(`{"response":{"model":"m","usage":{"cost":0.01}}}`), "response.completed")
+		})
+	})
+	t.Run("anthropic", func(t *testing.T) {
+		require.NotPanics(t, func() {
+			observer.ObserveAnthropic([]byte(`{"message":{"model":"m","usage":{"actual_cost":0.02}}}`))
+		})
+	})
+	t.Run("gemini", func(t *testing.T) {
+		require.NotPanics(t, func() {
+			observer.ObserveGemini([]byte(`{"modelVersion":"m","usageMetadata":{"costUsd":0.03}}`))
+		})
+	})
+	require.Nil(t, observer.Charge())
+}
+
 func TestForkResponseChargeObserversAndAttemptReset(t *testing.T) {
 	context := &gin.Context{}
 	observer := beginUpstreamResponseModelObservation(context)
