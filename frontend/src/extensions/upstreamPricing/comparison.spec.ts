@@ -33,6 +33,20 @@ describe('saved upstream comparison', () => {
     expect(wrapper.findAll('tbody td').slice(3, 8).map(v => v.text())).toEqual(['—', '—', '—', '—', '—'])
     expect(wrapper.text()).toContain('快照仅供历史参考'); wrapper.unmount()
   })
+  it('shows AIComing published quotes and both discount bases in CNY', async () => {
+    const value = fixture()
+    value.accounts[0]!.provider = 'aicoming'
+    const quote = { ...price, mode: 'unavailable' as const, input: '0.1', output: '0.5', reason: '实际渠道报价随路由变化',
+      official_discount: { ratio: '0.05', cny_ratio: '0.0075', basis: 'listing_usd_1to1' as const } }
+    value.items[0] = { ...value.items[0]!, currency: 'CNY', multiplier: '1', base: quote, effective: quote }
+    api.comparison.mockResolvedValue(value)
+    const wrapper = mount(ComparisonView); await flushPromises()
+    const cells = wrapper.findAll('tbody td').map(cell => cell.text())
+    expect(cells.slice(2, 5)).toEqual(['0.05×（¥1:$1） · 真实汇率 0.0075×', '0.1', '0.5'])
+    expect(cells[8]).toBe('CNY')
+    expect(cells[9]).toBe(quote.reason)
+    wrapper.unmount()
+  })
 })
 
 describe('explicit station connection', () => {

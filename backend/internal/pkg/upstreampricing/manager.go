@@ -55,6 +55,10 @@ func (m *Manager) prepare(ctx context.Context, id int64, c Config) (Config, *Sou
 	if err != nil {
 		return c, nil, "", "", err
 	}
+	if c.Provider == ProviderAIComing {
+		c.Group = aiComingGroup.Name
+		return c, src, "", fp, nil
+	}
 	if c.Token == "" && c.BrowserImportID != "" {
 		var encrypted string
 		encrypted, err = m.Imports.resolve(c.BrowserImportID, id, src.Revision, fp, c)
@@ -136,13 +140,14 @@ func (m *Manager) Sync(ctx context.Context, id int64, trigger string) (int64, er
 		err = safeError("中转站绑定已变化，请选择分组后重新预览并应用定价")
 	}
 	if err == nil {
-		var plain string
-		plain, err = m.Cipher.Decrypt(src.Credential)
-		if err != nil {
-			err = safeError("面板凭证无法解密，请重新填写")
-		} else {
-			c := src.Config
-			c.Token = plain
+		c := src.Config
+		if c.Provider != ProviderAIComing {
+			c.Token, err = m.Cipher.Decrypt(src.Credential)
+			if err != nil {
+				err = safeError("面板凭证无法解密，请重新填写")
+			}
+		}
+		if err == nil {
 			cat, err = m.Remote.Fetch(ctx, c)
 		}
 	}

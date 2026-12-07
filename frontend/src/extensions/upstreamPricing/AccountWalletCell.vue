@@ -1,6 +1,6 @@
 <template>
   <div class="text-xs" :title="walletDetails(state, failed)">
-    <span v-if="state?.wallet_balance != null" class="whitespace-nowrap font-medium tabular-nums" :class="Number(state.wallet_balance) < 0 ? 'text-red-600' : 'text-gray-700 dark:text-gray-300'">{{ formatWalletBalance(state.wallet_balance) }}</span>
+    <span v-if="state?.wallet_balance != null" class="whitespace-nowrap font-medium tabular-nums" :class="Number(state.wallet_balance) < 0 ? 'text-red-600' : 'text-gray-700 dark:text-gray-300'">{{ formatWalletBalance(state.wallet_balance, state.wallet_currency) }}</span>
     <span v-else-if="state?.configured === false" class="text-gray-400">未连接</span>
     <span v-else-if="state?.wallet_error || failed" class="text-amber-600">读取失败</span>
     <span v-else class="text-gray-400">—</span>

@@ -4,7 +4,7 @@
     <p>无本地调用则跳过余额查询；绑定中转站后共用钱包快照。</p>
     <p v-if="failed" class="text-amber-600">同步状态暂不可用</p>
     <template v-else-if="state?.configured">
-      <p :title="walletDetails(state, false)">上游钱包：{{ formatWalletBalance(state.wallet_balance) }} · 更新：{{ date(state.wallet_checked_at) }}</p>
+      <p :title="walletDetails(state, false)">上游钱包：{{ formatWalletBalance(state.wallet_balance, state.wallet_currency) }} · 更新：{{ date(state.wallet_checked_at) }}</p>
       <p v-if="state.wallet_error" class="text-amber-600">{{ state.wallet_error }}</p>
     </template>
     <p v-else class="text-gray-500">应用有效面板配置后自动开始；与价格自动同步开关独立。</p>

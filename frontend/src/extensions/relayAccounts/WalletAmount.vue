@@ -6,8 +6,8 @@
       </svg>
     </span>
     <span class="flex min-w-0 flex-col">
-      <span class="max-w-40 truncate text-[11px] font-medium opacity-75">{{ label }}</span>
-      <span class="whitespace-nowrap font-semibold tabular-nums tracking-tight" :class="large ? 'text-3xl' : 'text-sm'">{{ formatWalletBalance(balance) }}</span>
+      <span class="max-w-40 truncate text-[11px] font-medium opacity-75">{{ label || `钱包余额 · ${currency}` }}</span>
+      <span class="whitespace-nowrap font-semibold tabular-nums tracking-tight" :class="large ? 'text-3xl' : 'text-sm'">{{ formatWalletBalance(balance, currency) }}</span>
     </span>
   </span>
 </template>
@@ -15,6 +15,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { formatWalletBalance } from '../upstreamPricing/wallet'
-const props = withDefaults(defineProps<{ balance: string | null; label?: string; low?: boolean; error?: boolean; large?: boolean }>(), { label: '钱包余额 · USD' })
+const props = withDefaults(defineProps<{ balance: string | null; label?: string; currency?: string; low?: boolean; error?: boolean; large?: boolean }>(), { currency: 'USD' })
 const tone = computed(() => props.low ? 'text-red-600 dark:text-red-400' : props.error ? 'text-amber-600 dark:text-amber-400' : 'text-primary-700 dark:text-primary-300')
 </script>

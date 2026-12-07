@@ -119,6 +119,9 @@ func (b *BrowserImports) resolve(id string, account, revision int64, fp string, 
 }
 
 func (m *Manager) StartBrowserImport(ctx context.Context, owner, id, revision int64, origin string, c Config) (BrowserImportStart, error) {
+	if c.Provider == ProviderAIComing {
+		return BrowserImportStart{}, safeError("AIComing 使用已绑定的调用 Key 查询余额")
+	}
 	c.Token = ""
 	c.BrowserImportID = ""
 	if err := ValidateConfig(&c); err != nil {

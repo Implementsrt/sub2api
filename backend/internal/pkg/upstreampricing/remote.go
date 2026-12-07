@@ -36,8 +36,14 @@ func NewRemote(proxyURL string) *Remote {
 
 func ValidateConfig(c *Config) error {
 	c.Token = normalizePanelToken(c.Token)
-	if c.Provider != "newapi" && c.Provider != "sub2api" {
-		return safeError("请选择 New API 或 Sub2API 定价来源")
+	switch c.Provider {
+	case ProviderAIComing:
+		if err := validateAIComingConfig(c); err != nil {
+			return err
+		}
+	case "newapi", "sub2api":
+	default:
+		return safeError("请选择 New API、Sub2API 或 AIComing 定价来源")
 	}
 	u, err := url.Parse(strings.TrimSpace(c.BaseURL))
 	if err != nil || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
@@ -104,13 +110,17 @@ func (r *Remote) request(ctx context.Context, c Config, method, path string) (ma
 	if c.Provider == "newapi" && c.UserID != "" {
 		req.Header.Set("New-Api-User", c.UserID)
 	}
+	return r.readJSON(req, path == "/api/v1/model-plaza")
+}
+
+func (r *Remote) readJSON(req *http.Request, modelPlaza bool) (map[string]any, error) {
 	resp, err := r.Client.Do(req)
 	if err != nil {
 		return nil, safeError("连接定价接口失败、超时或发生跳转，请检查面板地址与网络")
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != 200 {
-		if path == "/api/v1/model-plaza" && (resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusMethodNotAllowed) {
+		if modelPlaza && (resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusMethodNotAllowed) {
 			return nil, errPriceCatalogUnavailable
 		}
 		return nil, safeError(fmt.Sprintf("定价接口 HTTP %d：请检查凭证、权限和站点版本", resp.StatusCode))
@@ -150,6 +160,9 @@ func validName(s string) bool {
 }
 
 func (r *Remote) Groups(ctx context.Context, c Config) ([]Group, error) {
+	if c.Provider == ProviderAIComing {
+		return []Group{aiComingGroup}, nil
+	}
 	if c.Provider == "newapi" {
 		v, err := r.get(ctx, c, "/api/user/self/groups")
 		if err != nil {
@@ -216,6 +229,9 @@ func (r *Remote) Groups(ctx context.Context, c Config) ([]Group, error) {
 }
 
 func (r *Remote) Fetch(ctx context.Context, c Config) (Catalog, error) {
+	if c.Provider == ProviderAIComing {
+		return r.fetchAIComing(ctx, c.Overrides)
+	}
 	groups, err := r.Groups(ctx, c)
 	if err != nil {
 		return Catalog{}, err

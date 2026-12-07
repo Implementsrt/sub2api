@@ -69,7 +69,7 @@ func TestRelayImportKeepsMultiplierOnKeyAccount(t *testing.T) {
 					mock.ExpectQuery("SELECT b.account_id").WillReturnRows(sqlmock.NewRows([]string{"account_id"}))
 					mock.ExpectQuery("SELECT id,name,provider").WithArgs(int64(1)).WillReturnRows(sqlmock.NewRows([]string{"id", "name", "provider", "base_url", "user_id", "credential", "recharge_url", "pinned", "sort_order", "low_balance", "revision", "wallet_balance", "wallet_checked_at", "wallet_attempt_at", "wallet_error", "next_wallet_at", "wallet_force"}).AddRow(1, "login", "newapi", remote.URL, "42", "synthetic-panel", "", true, 0, "5", 1, nil, nil, nil, "", time.Now(), false))
 					mock.ExpectBegin()
-					mock.ExpectQuery("SELECT id FROM fork_relay_accounts").WithArgs(int64(1)).WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(1))
+					mock.ExpectQuery("SELECT provider FROM fork_relay_accounts").WithArgs(int64(1)).WillReturnRows(sqlmock.NewRows([]string{"provider"}).AddRow("newapi"))
 					mock.ExpectExec("SELECT pg_advisory_xact_lock").WithArgs(int64(-9)).WillReturnResult(sqlmock.NewResult(0, 1))
 					mock.ExpectQuery("SELECT type, platform, credentials FROM accounts").WithArgs(int64(9)).WillReturnRows(sqlmock.NewRows([]string{"type", "platform", "credentials"}).AddRow("apikey", canonicalPlatform, []byte(`{"api_key":"sk-synthetic-call-key","base_url":"https://inference.example.com"}`)))
 					mock.ExpectExec("INSERT INTO fork_relay_bindings").WithArgs(int64(9), int64(1), "13", sqlmock.AnyArg()).WillReturnResult(sqlmock.NewResult(0, 1))

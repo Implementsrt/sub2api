@@ -38,7 +38,7 @@ CREATE TABLE usage_logs(id bigint PRIMARY KEY,account_id bigint,created_at times
 INSERT INTO accounts VALUES (7,'active','apikey','openai','{}',NULL),(8,'deleted','apikey','openai','{}',NOW());
 INSERT INTO usage_logs VALUES (1,7,NOW());`)
 	require.NoError(t, err)
-	for _, file := range []string{"252_fork_upstream_pricing.sql", "255_fork_relay_accounts.sql", "258_fork_relay_catalog_cache.sql", "259_fork_relay_wallet_spend.sql"} {
+	for _, file := range []string{"252_fork_upstream_pricing.sql", "255_fork_relay_accounts.sql", "258_fork_relay_catalog_cache.sql", "259_fork_relay_wallet_spend.sql", "260_fork_relay_aicoming.sql"} {
 		body, readErr := os.ReadFile("../../../migrations/" + file)
 		require.NoError(t, readErr)
 		_, err = db.ExecContext(ctx, string(body))

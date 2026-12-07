@@ -41,7 +41,7 @@ func TestRelayCatalogPersistenceOrderingAndAutoPricing(t *testing.T) {
  CREATE TABLE usage_logs(id bigint PRIMARY KEY,account_id bigint,created_at timestamptz);
  INSERT INTO accounts VALUES(1,'local','apikey','openai','{"api_key":"sk-abcd-synthetic-wxyz"}',NULL);`)
 	require.NoError(t, err)
-	for _, file := range []string{"252_fork_upstream_pricing.sql", "254_fork_upstream_activity.sql", "255_fork_relay_accounts.sql", "257_fork_relay_key_confirmation.sql", "258_fork_relay_catalog_cache.sql"} {
+	for _, file := range []string{"252_fork_upstream_pricing.sql", "254_fork_upstream_activity.sql", "255_fork_relay_accounts.sql", "257_fork_relay_key_confirmation.sql", "258_fork_relay_catalog_cache.sql", "260_fork_relay_aicoming.sql"} {
 		b, e := os.ReadFile("../../../migrations/" + file)
 		require.NoError(t, e)
 		_, e = db.ExecContext(ctx, string(b))

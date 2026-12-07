@@ -57,6 +57,7 @@ func TestRelayMigrationWalletAndBindingsIntegration(t *testing.T) {
 	migrate("255_fork_relay_accounts.sql")
 	migrate("257_fork_relay_key_confirmation.sql")
 	migrate("259_fork_relay_wallet_spend.sql")
+	migrate("260_fork_relay_aicoming.sql")
 	relays, err := store.Relays(ctx)
 	require.NoError(t, err)
 	require.Len(t, relays, 2, "same domain must not merge wallets")

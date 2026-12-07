@@ -184,6 +184,9 @@ func (m *Manager) relayCatalogCycle() {
 			return
 		}
 		relay := &relays[i]
+		if relay.Provider == ProviderAIComing {
+			continue
+		}
 		ctx, cancel = context.WithTimeout(m.ctx, 2*time.Minute)
 		if m.relayCatalogDue(ctx, relay, "keys", 1) {
 			if keys, e := m.CachedRelayKeys(ctx, relay.ID, 1, true); e == nil {

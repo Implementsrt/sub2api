@@ -33,7 +33,7 @@ func (m *Manager) relayConfig(ctx context.Context, id int64) (Config, *RelayAcco
 		return Config{}, nil, err
 	}
 	c := v.config()
-	if err = ValidateConfig(&c); err != nil {
+	if err = ValidateConfig(&c); err != nil || c.Provider == ProviderAIComing {
 		return c, v, err
 	}
 	c.Token, err = m.Cipher.Decrypt(v.Credential)
@@ -48,6 +48,9 @@ func (m *Manager) RelayKeys(ctx context.Context, id int64, page int) (*RelayKeys
 func (r *Remote) relayKeys(ctx context.Context, c Config, page int) (*RelayKeys, error) {
 	if page < 1 || page > 100000 {
 		return nil, safeError("Key 页码无效")
+	}
+	if c.Provider == ProviderAIComing {
+		return &RelayKeys{Items: []RelayKey{}, Page: page}, nil
 	}
 	q := url.Values{"page_size": {"50"}}
 	path := "/api/v1/keys"
@@ -142,6 +145,9 @@ func (m *Manager) RelayKeySecret(ctx context.Context, id int64, keyID string) (s
 	return m.Remote.relayKeySecret(ctx, c, keyID)
 }
 func (r *Remote) relayKeySecret(ctx context.Context, c Config, id string) (string, error) {
+	if c.Provider == ProviderAIComing {
+		return "", safeError("请先创建 AIComing 调用账号，再手动绑定")
+	}
 	path := "/api/v1/keys/" + id
 	method := http.MethodGet
 	if c.Provider == "newapi" {

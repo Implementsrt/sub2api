@@ -73,8 +73,12 @@ func ValidateRelay(v *RelayAccount) error {
 	return nil
 }
 
+const currentAIComingWalletIdentity = `(SELECT ` + aiComingWalletKeyIdentity + aiComingWalletBindingsPrefix + `fork_relay_accounts.id` + aiComingWalletBindingsOrder + `)`
+const matchingRelayWallet = `(provider <> 'aicoming' OR wallet_key_identity = ` + currentAIComingWalletIdentity + `)`
 const relayColumns = `id,name,provider,base_url,user_id,credential,recharge_url,pinned,sort_order,low_balance,revision,
- wallet_balance,wallet_checked_at,wallet_attempt_at,wallet_error,next_wallet_at,wallet_force`
+ CASE WHEN ` + matchingRelayWallet + ` THEN wallet_balance END,
+ CASE WHEN ` + matchingRelayWallet + ` THEN wallet_checked_at END,
+ wallet_attempt_at,wallet_error,next_wallet_at,wallet_force`
 
 func scanRelay(row interface{ Scan(...any) error }) (*RelayAccount, error) {
 	v := &RelayAccount{Bindings: []RelayBinding{}}
@@ -167,7 +171,7 @@ func (m *Manager) SaveRelay(ctx context.Context, v RelayAccount) (*RelayAccount,
 			if bound {
 				return nil, safeError("修改站点或登录身份前，请先解除已有账号绑定")
 			}
-			if v.Token == "" {
+			if v.Token == "" && v.Provider != ProviderAIComing {
 				return nil, safeError("更换站点或登录身份时必须填写新的面板凭证")
 			}
 		}
@@ -178,7 +182,9 @@ func (m *Manager) SaveRelay(ctx context.Context, v RelayAccount) (*RelayAccount,
 			return nil, err
 		}
 	}
-	if credential == "" {
+	if v.Provider == ProviderAIComing {
+		credential = ""
+	} else if credential == "" {
 		return nil, safeError("请填写面板访问令牌；它与模型调用 Key 分开保存")
 	}
 	tx, err := m.Store.DB.BeginTx(ctx, nil)
@@ -211,9 +217,12 @@ func (m *Manager) SaveRelay(ctx context.Context, v RelayAccount) (*RelayAccount,
 		var res sql.Result
 		res, err = tx.ExecContext(ctx, `UPDATE fork_relay_accounts SET name=$2,provider=$3,base_url=$4,user_id=$5,credential=$6,
  recharge_url=$7,pinned=$8,sort_order=$9,low_balance=$10,revision=revision+1,updated_at=clock_timestamp(),
- wallet_balance=CASE WHEN credential=$6 THEN wallet_balance END,wallet_checked_at=CASE WHEN credential=$6 THEN wallet_checked_at END,
- wallet_error=CASE WHEN credential=$6 THEN wallet_error ELSE '' END,next_wallet_at=CASE WHEN credential=$6 THEN next_wallet_at ELSE clock_timestamp() END,
- wallet_force=wallet_force OR credential<>$6 OR lease_token IS NOT NULL,lease_token=NULL,lease_until=NULL WHERE id=$1 AND revision=$11 AND archived_at IS NULL`, v.ID, v.Name, v.Provider, v.BaseURL, v.UserID, credential, v.RechargeURL, v.Pinned, v.SortOrder, v.LowBalance, v.Revision)
+ wallet_balance=CASE WHEN credential=$6 AND (provider<>'aicoming' OR base_url=$4) THEN wallet_balance END,
+ wallet_checked_at=CASE WHEN credential=$6 AND (provider<>'aicoming' OR base_url=$4) THEN wallet_checked_at END,
+ wallet_error=CASE WHEN credential=$6 AND (provider<>'aicoming' OR base_url=$4) THEN wallet_error ELSE '' END,
+ next_wallet_at=CASE WHEN credential=$6 AND (provider<>'aicoming' OR base_url=$4) THEN next_wallet_at ELSE clock_timestamp() END,
+ wallet_force=wallet_force OR credential<>$6 OR (provider='aicoming' AND base_url<>$4) OR lease_token IS NOT NULL,
+ lease_token=NULL,lease_until=NULL WHERE id=$1 AND revision=$11 AND archived_at IS NULL`, v.ID, v.Name, v.Provider, v.BaseURL, v.UserID, credential, v.RechargeURL, v.Pinned, v.SortOrder, v.LowBalance, v.Revision)
 		if err == nil {
 			n, _ := res.RowsAffected()
 			if n != 1 {
@@ -252,8 +261,8 @@ func (m *Manager) bindRelay(ctx context.Context, relayID, accountID int64, remot
 		return err
 	}
 	defer tx.Rollback()
-	var id int64
-	if err = tx.QueryRowContext(ctx, `SELECT id FROM fork_relay_accounts WHERE id=$1 AND archived_at IS NULL FOR UPDATE`, relayID).Scan(&id); err != nil {
+	var provider string
+	if err = tx.QueryRowContext(ctx, `SELECT provider FROM fork_relay_accounts WHERE id=$1 AND archived_at IS NULL FOR UPDATE`, relayID).Scan(&provider); err != nil {
 		return safeError("中转站账号不存在")
 	}
 	if _, err = tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock($1)`, -accountID); err != nil {
@@ -263,18 +272,30 @@ func (m *Manager) bindRelay(ctx context.Context, relayID, accountID int64, remot
 	if err != nil {
 		return err
 	}
+	if provider == ProviderAIComing {
+		var base, key string
+		err = tx.QueryRowContext(ctx, `SELECT COALESCE(credentials->>'base_url',''),COALESCE(credentials->>'api_key','') FROM accounts WHERE id=$1`, accountID).Scan(&base, &key)
+		if err != nil {
+			return err
+		}
+		if _, ok := aiComingGateway(base); !ok || key == "" || remoteKeyID != "" {
+			return safeError("请选择已填写调用 Key 和 AIComing 官方 Base URL 的本地 API Key 账号")
+		}
+	}
 	// Binding itself changes neither inference credentials nor applied prices.
 	_, err = tx.ExecContext(ctx, `INSERT INTO fork_relay_bindings(account_id,relay_id,remote_key_id,key_fingerprint) VALUES($1,$2,$3,$4)
  ON CONFLICT(account_id) DO UPDATE SET relay_id=EXCLUDED.relay_id,
 	key_fingerprint=CASE WHEN fork_relay_bindings.relay_id=EXCLUDED.relay_id AND EXCLUDED.remote_key_id='' THEN fork_relay_bindings.key_fingerprint ELSE EXCLUDED.key_fingerprint END,
  remote_key_id=CASE WHEN fork_relay_bindings.relay_id=EXCLUDED.relay_id AND EXCLUDED.remote_key_id='' THEN fork_relay_bindings.remote_key_id ELSE EXCLUDED.remote_key_id END,
- created_at=clock_timestamp()`, accountID, relayID, remoteKeyID, keyFingerprint)
+ created_at=CASE WHEN fork_relay_bindings.relay_id=EXCLUDED.relay_id THEN fork_relay_bindings.created_at ELSE clock_timestamp() END`, accountID, relayID, remoteKeyID, keyFingerprint)
 	if err != nil {
 		return err
 	}
 	config := Config{Provider: "newapi", Automatic: true, IntervalMinutes: 60}
 	_, err = tx.ExecContext(ctx, `INSERT INTO fork_upstream_pricing_sources(account_id,revision,config,credential,account_fingerprint)
- VALUES($1,1,$2,'',$3) ON CONFLICT(account_id) DO UPDATE SET revision=fork_upstream_pricing_sources.revision+1,lease_token=NULL,lease_until=NULL,last_attempt=NULL,last_error=''`, accountID, string(encoded(config)), fp)
+ VALUES($1,1,$2,'',$3) ON CONFLICT(account_id) DO UPDATE SET revision=fork_upstream_pricing_sources.revision+1,
+ account_fingerprint=CASE WHEN $4 AND fork_upstream_pricing_sources.active_version IS NULL THEN EXCLUDED.account_fingerprint ELSE fork_upstream_pricing_sources.account_fingerprint END,
+ lease_token=NULL,lease_until=NULL,last_attempt=NULL,last_error=''`, accountID, string(encoded(config)), fp, provider == ProviderAIComing)
 	if err != nil {
 		return err
 	}

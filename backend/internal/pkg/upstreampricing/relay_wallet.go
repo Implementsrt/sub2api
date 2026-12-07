@@ -2,6 +2,8 @@ package upstreampricing
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"sync"
 	"time"
 )
@@ -97,6 +99,9 @@ func (m *Manager) SyncRelayWallet(ctx context.Context, id int64, manual bool, no
 	if err = ValidateConfig(&c); err != nil {
 		return err
 	}
+	if c.Provider == ProviderAIComing {
+		return m.syncAIComingWallet(ctx, v, token, now)
+	}
 	c.Token, err = m.Cipher.Decrypt(v.Credential)
 	message := ""
 	var balance *string
@@ -127,6 +132,48 @@ func (m *Manager) SyncRelayWallet(ctx context.Context, id int64, manual bool, no
 	}
 	n, _ = res.RowsAffected()
 	if n != 1 {
+		return ErrConflict
+	}
+	if message != "" {
+		return safeError(message)
+	}
+	return nil
+}
+
+func (m *Manager) syncAIComingWallet(ctx context.Context, relay *RelayAccount, lease string, now time.Time) error {
+	var base, key, identity string
+	err := m.Store.DB.QueryRowContext(ctx, `SELECT COALESCE(a.credentials->>'base_url',''),COALESCE(a.credentials->>'api_key',''),COALESCE(`+aiComingWalletKeyIdentity+`,'')`+aiComingWalletBindingsPrefix+`$1`+aiComingWalletBindingsOrder, relay.ID).Scan(&base, &key, &identity)
+	if err == nil {
+		if _, ok := aiComingGateway(base); !ok {
+			err = safeError("绑定账号需要填写 AIComing 官方 Base URL")
+		}
+	} else if errors.Is(err, sql.ErrNoRows) {
+		return safeError("请先绑定 AIComing 调用账号")
+	}
+	var balance *string
+	message := ""
+	if err == nil {
+		value, fetchErr := m.Remote.aiComingWallet(ctx, relay.BaseURL, key)
+		err = fetchErr
+		if err == nil {
+			balance = &value
+		}
+	}
+	if err != nil {
+		message, _ = PublicMessage(err)
+	}
+	result, err := m.Store.DB.ExecContext(ctx, `UPDATE fork_relay_accounts SET
+ wallet_balance=COALESCE($3,CASE WHEN wallet_key_identity=$7 THEN wallet_balance END),
+ wallet_checked_at=CASE WHEN $3::text IS NOT NULL THEN $4 WHEN wallet_key_identity=$7 THEN wallet_checked_at END,
+ wallet_attempt_at=$4,wallet_error=$5,wallet_key_identity=$7,lease_token=NULL,lease_until=NULL
+ WHERE id=$1 AND lease_token=$2 AND revision=$6 AND archived_at IS NULL AND $7=`+currentAIComingWalletIdentity,
+		relay.ID, lease, balance, now, message, relay.Revision, identity)
+	if err != nil {
+		return err
+	}
+	if n, err := result.RowsAffected(); err != nil {
+		return err
+	} else if n != 1 {
 		return ErrConflict
 	}
 	if message != "" {

@@ -13,11 +13,13 @@ export interface Price {
   cache_write_30m?: string | null
   cache_write_12h?: string | null
   request: string | null
+  official_discount?: { ratio: string; cny_ratio?: string; basis: 'listing_usd_1to1' | 'cny_fx' }
+  quoted_tiers?: { label: string; unit?: string; input?: string; output?: string; price?: string }[]
   reason?: string
   manual?: boolean
 }
 export interface PricingConfig {
-  provider: 'newapi' | 'sub2api'
+  provider: 'newapi' | 'sub2api' | 'aicoming'
   base_url: string
   token?: string
   browser_import_id?: string
@@ -38,6 +40,7 @@ export interface ActivityState {
   next_attempt: string | null
   last_error: string
   wallet_balance: string | null
+  wallet_currency?: string
   wallet_checked_at: string | null
   wallet_error: string
   recharge_url?: string
@@ -49,12 +52,13 @@ export interface ComparisonAccount {
 }
 export interface PricingComparison {
   accounts: ComparisonAccount[]
-  items: { account_id: number; version_id: number; model: string; multiplier: string; base: Price; effective: Price }[]
+  items: { account_id: number; version_id: number; model: string; multiplier: string; currency?: string; base: Price; effective: Price }[]
   total: number; page: number; page_size: number
 }
 export interface BrowserImportStart { id: string; ticket: string; expires_at: string }
 export interface BrowserImportStatus { id: string; status: 'waiting' | 'validating' | 'ready' | 'failed'; user_id: string; groups?: PricingGroup[]; error?: string }
 export interface Catalog {
+  currency?: string
   pricing_source?: string
   group: PricingGroup
   model_price_group?: ModelPriceGroup
@@ -78,6 +82,7 @@ export interface PricingState {
   account_changed: boolean
 }
 export interface UpstreamEstimate {
+  currency?: string
   response_charge?: { amount: string; source: string }
   status: 'estimated' | 'not_configured' | 'unavailable' | 'pending'
   amount: string | null
@@ -156,5 +161,12 @@ export function blankPrice(): Price {
 }
 export function formatUpstreamAmount(value?: UpstreamEstimate | null): string {
   if (value?.status !== 'estimated' || value.amount == null || !/^(?:0|[1-9]\d*)(?:\.\d+)?$/.test(value.amount)) return '—'
-  return `$${value.amount}`
+  return `${value.currency === 'CNY' ? '¥' : '$'}${value.amount}`
+}
+
+export function formatOfficialDiscount(value?: Price['official_discount']): string {
+  if (!value) return '—'
+  if (value.basis === 'cny_fx') return `${value.ratio}×（人民币口径）`
+  const converted = value.cny_ratio ? ` · 真实汇率 ${value.cny_ratio}×` : ''
+  return `${value.ratio}×（¥1:$1）${converted}`
 }

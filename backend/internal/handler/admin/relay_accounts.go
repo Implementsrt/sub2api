@@ -187,6 +187,15 @@ func (h *AccountHandler) BindRelayAccount(pricing *UpstreamPricingHandler) gin.H
 			pricingError(c, bindErr)
 			return
 		}
+		relay, err := pricing.pricing.Store.Relay(c.Request.Context(), id)
+		if err != nil {
+			pricingError(c, err)
+			return
+		}
+		if relay.Provider == upstreampricing.ProviderAIComing {
+			response.Success(c, gin.H{"saved": true})
+			return
+		}
 		enabled := true
 		if _, err := h.adminService.UpdateAccount(c.Request.Context(), body.AccountID, &service.UpdateAccountInput{ProbeEnabled: &enabled, RateSyncEnabled: &enabled}); err != nil {
 			response.Error(c, 409, "中转站已关联，启用 Key 倍率同步失败；请在账号设置中开启倍率自动同步")

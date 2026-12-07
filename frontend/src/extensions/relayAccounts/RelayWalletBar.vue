@@ -6,8 +6,8 @@
        :class="[walletLow(relay) ? 'border-red-200 bg-red-50 text-red-600 hover:bg-red-100 dark:border-red-900/50 dark:bg-red-900/20 dark:text-red-400' : relay.wallet_error ? 'border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-900/50 dark:bg-amber-900/20 dark:text-amber-400' : 'border-primary-100 bg-primary-50 text-primary-700 hover:bg-primary-100 dark:border-primary-800/40 dark:bg-primary-900/20 dark:text-primary-300', { 'opacity-50': draggedId === relay.id }]"
        :draggable="!sorting" :title="walletHint(relay)"
        @dragstart="startDrag($event, relay.id)" @dragover.prevent @drop.prevent="dropRelay(relay.id)" @dragend="endDrag" @click="handleClick">
-      <WalletAmount :balance="relay.wallet_balance" :label="relay.name" :low="walletLow(relay)" :error="!!relay.wallet_error" />
-      <span class="flex flex-col items-end gap-0.5 text-[10px] opacity-70"><span>{{ walletLow(relay) ? '余额偏低' : relay.wallet_error ? '同步异常' : 'USD' }}</span><span class="group-hover:opacity-100">充值 ↗</span></span>
+      <WalletAmount :balance="relay.wallet_balance" :label="relay.name" :currency="walletCurrency(relay.provider)" :low="walletLow(relay)" :error="!!relay.wallet_error" />
+      <span class="flex flex-col items-end gap-0.5 text-[10px] opacity-70"><span>{{ walletLow(relay) ? '余额偏低' : relay.wallet_error ? '同步异常' : walletCurrency(relay.provider) }}</span><span class="group-hover:opacity-100">充值 ↗</span></span>
     </a>
     <span v-if="failed" class="shrink-0 text-amber-600">{{ pinned.length ? '余额快照读取失败，保留上次结果' : '余额快照暂不可用' }}</span>
     <span v-if="orderError" role="alert" class="shrink-0 text-amber-600">{{ orderError }}</span>
@@ -17,7 +17,7 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { watch } from 'vue'
-import { relayAPI, rechargeURL, walletHint, walletLow, type RelayAccount } from './api'
+import { relayAPI, rechargeURL, walletCurrency, walletHint, walletLow, type RelayAccount } from './api'
 import WalletAmount from './WalletAmount.vue'
 import { relayDeletedEvent, relayWalletChangedEvent } from './walletEvents'
 const relays = ref<RelayAccount[]>([])

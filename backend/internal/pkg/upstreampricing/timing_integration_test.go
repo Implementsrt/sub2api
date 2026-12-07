@@ -61,6 +61,10 @@ func TestStationTimingManagerIntegration(t *testing.T) {
 	require.NoError(t, err)
 	_, err = db.ExecContext(ctx, string(relayMigration))
 	require.NoError(t, err)
+	aiComingMigration, err := os.ReadFile("../../../migrations/260_fork_relay_aicoming.sql")
+	require.NoError(t, err)
+	_, err = db.ExecContext(ctx, string(aiComingMigration))
+	require.NoError(t, err)
 	_, err = db.ExecContext(ctx, `INSERT INTO accounts VALUES (1,'apikey','openai','{"base_url":"https://example.com","api_key":"synthetic-key"}',NULL),(2,'apikey','openai','{}',NULL);
  INSERT INTO usage_logs VALUES(7,1,1,1,'client-id','station-id','m','m','2026-11-12T08:01:00Z',2500,300);`)
 	require.NoError(t, err)

@@ -114,24 +114,27 @@ func (m *Manager) autoRelayPricing(ctx context.Context, accountID int64) (err er
 	if err = m.Store.DB.QueryRowContext(ctx, `SELECT b.remote_key_id,b.key_fingerprint,a.credentials->>'api_key' FROM fork_relay_bindings b JOIN accounts a ON a.id=b.account_id AND a.deleted_at IS NULL WHERE b.account_id=$1 AND b.relay_id=$2`, accountID, relay.ID).Scan(&remoteID, &fingerprint, &apiKey); err != nil {
 		return err
 	}
-	key, err := m.Remote.relayPricingKey(ctx, c, remoteID, apiKey, fingerprint)
-	if err != nil {
-		return err
-	}
-	if c.Provider == "newapi" && key.Group == "" {
-		user, e := m.Remote.get(ctx, c, "/api/user/self")
+	group := &aiComingGroup
+	if c.Provider != ProviderAIComing {
+		key, e := m.Remote.relayPricingKey(ctx, c, remoteID, apiKey, fingerprint)
 		if e != nil {
 			return e
 		}
-		key.Group = stringValue(object(user["data"])["group"])
-	}
-	groups, err := m.RelayGroups(ctx, relay.ID, false)
-	if err != nil {
-		return err
-	}
-	group, err := selectRelayPricingGroup(key, groups)
-	if err != nil {
-		return err
+		if c.Provider == "newapi" && key.Group == "" {
+			user, e := m.Remote.get(ctx, c, "/api/user/self")
+			if e != nil {
+				return e
+			}
+			key.Group = stringValue(object(user["data"])["group"])
+		}
+		groups, e := m.RelayGroups(ctx, relay.ID, false)
+		if e != nil {
+			return e
+		}
+		group, err = selectRelayPricingGroup(key, groups)
+		if err != nil {
+			return err
+		}
 	}
 	c.Group, c.GroupID, c.Automatic, c.IntervalMinutes = group.Name, group.ID, src.Config.Automatic, src.Config.IntervalMinutes
 	if c.IntervalMinutes == 0 {

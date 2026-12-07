@@ -17,6 +17,7 @@ type ActivityState struct {
 	NextAttempt     *time.Time `json:"next_attempt"`
 	LastError       string     `json:"last_error"`
 	WalletBalance   *string    `json:"wallet_balance"`
+	WalletCurrency  string     `json:"wallet_currency,omitempty"`
 	WalletCheckedAt *time.Time `json:"wallet_checked_at"`
 	WalletError     string     `json:"wallet_error"`
 	RechargeURL     string     `json:"recharge_url,omitempty"`

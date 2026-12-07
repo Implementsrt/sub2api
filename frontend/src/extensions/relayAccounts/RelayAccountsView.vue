@@ -13,7 +13,7 @@
           <button v-for="relay in relays" :key="relay.id" class="w-full rounded-xl border p-4 text-left transition-colors" :class="selectedId === relay.id ? 'border-primary-500 bg-primary-50 dark:bg-primary-900/20' : 'border-gray-200 bg-white dark:border-dark-600 dark:bg-dark-800'" :disabled="busy" @click="selectRelay(relay)">
             <span class="flex items-start justify-between gap-2"><span class="min-w-0 truncate font-medium">{{ relay.name }}</span><span class="shrink-0 text-right text-[10px] leading-4 text-gray-400" title="余额最后更新时间"><span class="block">最后更新</span><time :datetime="relay.wallet_checked_at || undefined">{{ date(relay.wallet_checked_at) }}</time></span></span>
             <span class="mt-1 block truncate text-xs text-gray-500">{{ relay.base_url }}</span>
-            <WalletAmount class="mt-3" :balance="relay.wallet_balance" :low="walletLow(relay)" :error="!!relay.wallet_error" />
+            <WalletAmount class="mt-3" :balance="relay.wallet_balance" :currency="walletCurrency(relay.provider)" :low="walletLow(relay)" :error="!!relay.wallet_error" />
             <span class="mt-2 block text-xs text-gray-500">{{ relay.bindings.length }} 个关联 Key 账号 · {{ relay.pinned ? '顶部显示' : '顶部隐藏' }}</span>
             <span v-if="relay.wallet_error" class="mt-1 block text-xs text-amber-600">余额同步异常</span>
           </button>
@@ -24,15 +24,16 @@
             <h2 class="font-semibold">{{ selectedId ? '编辑中转站账号' : '添加中转站账号' }}</h2>
             <fieldset :disabled="busy" class="grid gap-4 sm:grid-cols-2">
               <label class="text-sm">名称<input v-model.trim="form.name" class="input mt-1" maxlength="120" required placeholder="例如：A 站 · 主号" /></label>
-              <label class="text-sm">站点类型<select v-model="form.provider" class="input mt-1" :disabled="hasBindings"><option value="newapi">New API</option><option value="sub2api">Sub2API</option></select></label>
+              <label class="text-sm">站点类型<select v-model="form.provider" class="input mt-1" :disabled="hasBindings" @change="changeProvider"><option value="newapi">New API</option><option value="sub2api">Sub2API</option><option value="aicoming">AIComing</option></select></label>
               <label class="text-sm">Base URL<input v-model.trim="form.base_url" class="input mt-1" type="url" required :disabled="hasBindings" placeholder="https://example.com" /></label>
               <label v-if="form.provider === 'newapi'" class="text-sm">站点用户 ID<input v-model.trim="form.user_id" class="input mt-1" inputmode="numeric" :disabled="hasBindings" /></label>
-              <label class="text-sm">面板访问令牌<input v-model="form.token" class="input mt-1" type="password" autocomplete="new-password" :placeholder="current?.has_credential ? '已加密保存；留空保留原凭证' : '用于读取面板的令牌，与模型调用 Key 不同'" :required="!current?.has_credential" /></label>
+              <label v-if="form.provider !== 'aicoming'" class="text-sm">面板访问令牌<input v-model="form.token" class="input mt-1" type="password" autocomplete="new-password" :placeholder="current?.has_credential ? '已加密保存；留空保留原凭证' : '用于读取面板的令牌，与模型调用 Key 不同'" :required="!current?.has_credential || current?.provider !== form.provider" /></label>
               <label class="text-sm">充值页面<input v-model.trim="form.recharge_url" class="input mt-1" type="url" :placeholder="`留空时打开默认充值页 ${defaultRechargePath(form.provider)}`" /></label>
-              <label class="text-sm">低余额提醒阈值（USD）<input v-model.trim="form.low_balance" class="input mt-1" inputmode="decimal" required /></label>
+              <label class="text-sm">低余额提醒阈值（{{ walletCurrency(form.provider) }}）<input v-model.trim="form.low_balance" class="input mt-1" inputmode="decimal" required /></label>
               <label class="flex items-center gap-2 text-sm"><input v-model="form.pinned" type="checkbox" @change="savePinned" />在顶部显示余额</label>
             </fieldset>
-            <p class="text-xs text-gray-500">面板凭证加密保存，不会替换绑定账号的模型调用 Key。修改站点或登录身份前，请先解除绑定。</p>
+            <p v-if="form.provider === 'aicoming'" class="text-xs text-gray-500">保存后绑定已配置 AIComing 调用 Key 的本地账号。余额使用最早绑定的账号查询，价格和官方折扣读取公开目录。</p>
+            <p v-else class="text-xs text-gray-500">面板凭证加密保存，不会替换绑定账号的模型调用 Key。修改站点或登录身份前，请先解除绑定。</p>
             <div class="flex gap-2"><button class="btn btn-primary" :disabled="busy">保存</button><button v-if="current" type="button" class="btn btn-secondary" :disabled="busy" @click="editing = false">取消</button></div>
           </form>
           <template v-if="current">
@@ -40,7 +41,20 @@
               <div class="flex gap-2"><button v-for="item in tabs" :key="item.id" class="btn" :class="tab === item.id ? 'btn-primary' : 'btn-secondary'" :disabled="busy" @click="switchTab(item.id)">{{ item.label }}</button></div>
               <div class="ml-auto flex flex-wrap gap-2"><button class="btn btn-secondary" :disabled="busy" @click="editRelay">编辑</button><button class="btn btn-secondary" :disabled="busy" @click="refreshWallet">刷新余额</button><a :href="rechargeURL(current)" target="_blank" rel="noopener noreferrer" class="btn btn-primary">前往充值 ↗</a><button class="btn btn-danger" :disabled="busy" :title="hasBindings ? '请先解除全部 Key 绑定' : '删除中转站账号'" @click="requestDelete">删除</button></div>
             </nav>
-            <div v-if="tab === 'keys'" class="card space-y-4 p-5">
+            <div v-if="tab === 'keys' && current.provider === 'aicoming'" class="card space-y-4 p-5">
+              <p class="text-sm text-gray-500">在账号管理创建 AIComing API Key 账号后，可在这里绑定。同一个钱包下的账号可共用一条中转站记录。</p>
+              <div class="flex gap-2">
+                <select v-model.number="aiComingAccount" class="input" aria-label="选择本地 AIComing API Key 账号"><option :value="0">选择本地 API Key 账号</option><option v-for="account in localAccountOptions.filter(a => !bindingOwner(a.id))" :key="account.id" :value="account.id">{{ account.name }} · {{ account.platform }}</option></select>
+                <button class="btn btn-primary shrink-0" :disabled="busy || !aiComingAccount" @click="bindAIComing">绑定</button>
+              </div>
+              <div v-for="binding in current.bindings" :key="binding.account_id" class="flex flex-wrap items-center gap-3 text-sm">
+                <span>{{ binding.name }}</span>
+                <span v-if="binding.pricing_error" class="text-amber-700">{{ binding.pricing_error }}</span>
+                <router-link class="text-primary-600 underline" :to="accountSettingsLink(binding.account_id)">上游定价</router-link>
+                <button class="text-red-600 underline" :disabled="busy" @click="requestUnbind(binding.account_id)">解除绑定</button>
+              </div>
+            </div>
+            <div v-else-if="tab === 'keys'" class="card space-y-4 p-5">
               <div class="flex flex-wrap items-center justify-between gap-3"><p class="text-sm text-gray-500">全部上游 Key 可直接关联本地调用账号，也可添加为新账号。</p><button class="btn btn-secondary shrink-0" :disabled="keysLoading || busy" @click="loadKeys(true)">刷新 Key</button></div>
               <p v-if="keysError" role="alert" class="text-sm text-amber-700">{{ keysError }}</p>
               <div class="overflow-x-auto"><table class="w-full text-left text-sm"><thead><tr class="border-b dark:border-dark-600"><th class="p-2">名称</th><th class="p-2">上游分组</th><th class="p-2">状态</th><th class="min-w-72 p-2">关联本地账号</th><th class="p-2">操作</th></tr></thead>
@@ -74,7 +88,8 @@
               <p v-if="current.wallet_error" class="text-amber-700">{{ current.wallet_error }}</p>
               <p class="text-gray-500">后台每 5 分钟检查一次；上一周期所有绑定账号都没有上游调用时跳过余额查询。首次添加、重新绑定和手动刷新可立即查询。充值后无调用时，可使用“刷新余额”确认到账。</p>
               <p class="text-gray-500">余额同步独立于价格自动同步开关。同步失败保留上次余额和成功时间。</p>
-              <p class="text-gray-500">余额和今日消耗默认通过代理同步；本机面板默认直连。</p>
+              <p v-if="current.provider === 'aicoming'" class="text-gray-500">AIComing 余额从调用接口读取，今日消耗暂不可用。</p>
+              <p v-else class="text-gray-500">余额和今日消耗默认通过代理同步；本机面板默认直连。</p>
               <button class="btn btn-secondary text-amber-700" :disabled="busy || !!current.bindings.length" @click="archiveRelay">归档中转站账号</button><p class="text-xs text-gray-500">解除全部绑定后可归档；历史定价记录保留。</p>
             </div>
           </template>
@@ -114,7 +129,7 @@ import { accountSettingsLink } from './accountEditor'
 import * as accountsAPI from '@/api/admin/accounts'
 import * as groupsAPI from '@/api/admin/groups'
 import type { AccountListItem, AdminGroup } from '@/types'
-import { relayAPI, rechargeURL, defaultRechargePath, walletLow, type RelayAccount, type RelayForm, type RelayKey, type RelayKeyPage } from './api'
+import { relayAPI, rechargeURL, defaultRechargePath, aiComingGateway, walletCurrency, walletLow, type RelayAccount, type RelayForm, type RelayKey, type RelayKeyPage } from './api'
 
 const route = useRoute()
 const router = useRouter()
@@ -122,8 +137,9 @@ const relays = ref<RelayAccount[]>([])
 const selectedId = ref(Number(route.query.relay) || 0)
 const current = computed(() => relays.value.find(r => r.id === selectedId.value))
 const hasBindings = computed(() => !!current.value?.bindings.length)
-const tabs = [{ id: 'keys', label: '上游 Key' }, { id: 'sync', label: '同步状态' }]
-const tab = ref(tabs.some(t => t.id === route.query.tab) ? String(route.query.tab) : 'keys')
+const tabs = computed(() => [{ id: 'keys', label: current.value?.provider === 'aicoming' ? '绑定调用账号' : '上游 Key' }, { id: 'sync', label: '同步状态' }])
+const aiComingAccount = ref(0)
+const tab = ref(tabs.value.some(t => t.id === route.query.tab) ? String(route.query.tab) : 'keys')
 const editing = ref(false)
 const busy = ref(false)
 const loading = ref(false)
@@ -192,6 +208,12 @@ async function run(action: () => Promise<void>) {
   finally { busy.value = false }
 }
 function newRelay() { selectedId.value = 0; editing.value = true; detailsMinHeight.value = 0; Object.assign(form, blank()); resetDetails() }
+function changeProvider() {
+  form.token = ''
+  form.user_id = ''
+  if (form.provider === 'aicoming') form.base_url = aiComingGateway
+  else if (form.base_url === aiComingGateway) form.base_url = ''
+}
 function selectRelay(value: RelayAccount) {
   if (selectedId.value === value.id) { editing.value = false; return }
   // Reserve the outgoing height before replacing rows so bottom scroll does not clamp.
@@ -222,7 +244,7 @@ function savePinned() {
 }
 function switchTab(value: string) { clearSecret(); cancelImport(); unbindTarget.value = null; tab.value = value }
 async function loadKeys(refresh = false) {
-  if (!current.value || keysLoading.value) return
+  if (!current.value || current.value.provider === 'aicoming' || keysLoading.value) return
   const id = current.value.id; const generation = ++keyGeneration
   keyController?.abort(); keyController = new AbortController(); keysLoading.value = true; keysError.value = ''; clearSecret()
   try {
@@ -271,6 +293,12 @@ async function loadLocalAccounts() {
   } catch (e) { if (alive) error.value = (e as Error).message || '本地账号读取失败' }
 }
 function bindingOwner(account: number) { return relays.value.find(r => r.bindings.some(b => b.account_id === account))?.name }
+function bindAIComing() { return run(async () => {
+  await relayAPI.bind(selectedId.value, aiComingAccount.value)
+  aiComingAccount.value = 0
+  await reload()
+  notice.value = '已绑定调用账号，后台会同步人民币余额和公开定价'
+}) }
 function bindKeyAccount(key: RelayKey) { return run(async () => { const account = rowBindings[key.id]; if (!account) return; await relayAPI.bind(selectedId.value, account, key.id); await reload(); resetRowBindings(true); notice.value = '关联已保存，后台将自动匹配上游分组与定价，并定时同步此 Key 的倍率' }) }
 function toggleKeyBinding(key: RelayKey) { const binding = selectedBinding(key); return binding ? requestUnbind(binding.account_id) : bindKeyAccount(key) }
 function requestUnbind(accountId: number) {
@@ -311,7 +339,7 @@ function confirmDelete() {
 }
 function archiveRelay() { return run(async () => { if (!current.value) return; const relay = current.value; await relayAPI.archive(relay.id, relay.revision); notifyRelayWalletChanged({ ...relay, pinned: false }); selectedId.value = 0; resetDetails(); await reload(); notice.value = '中转站账号已归档' }) }
 watch(() => importForm.platform, () => { importForm.group_ids = [] })
-watch(selectedId, () => { if (selectedId.value) void loadKeys() })
+watch(selectedId, () => { aiComingAccount.value = 0; if (selectedId.value) void loadKeys() })
 onMounted(async () => {
   // Existing bookmarks to the former station pricing pane now open the actual Key account.
   if (route.query.tab === 'pricing' && Number(route.query.account) > 0) { await router.replace(accountSettingsLink(Number(route.query.account))); return }

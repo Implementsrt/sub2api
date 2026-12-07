@@ -44,7 +44,7 @@ func TestStandaloneWalletDoesNotFetchRequestDetails(t *testing.T) {
 	_, err = db.ExecContext(ctx, `CREATE TABLE accounts(id bigint PRIMARY KEY,type text,platform text,credentials jsonb,deleted_at timestamptz);
  CREATE TABLE usage_logs(id bigint PRIMARY KEY,account_id bigint,user_id bigint,api_key_id bigint,request_id text,upstream_request_id text,model text,upstream_model text,created_at timestamptz,duration_ms bigint,first_token_ms bigint);`)
 	require.NoError(t, err)
-	for _, file := range []string{"252_fork_upstream_pricing.sql", "254_fork_upstream_activity.sql", "255_fork_relay_accounts.sql"} {
+	for _, file := range []string{"252_fork_upstream_pricing.sql", "254_fork_upstream_activity.sql", "255_fork_relay_accounts.sql", "260_fork_relay_aicoming.sql"} {
 		body, readErr := os.ReadFile("../../../migrations/" + file)
 		require.NoError(t, readErr)
 		_, err = db.ExecContext(ctx, string(body))

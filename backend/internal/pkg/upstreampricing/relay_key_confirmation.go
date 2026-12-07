@@ -30,6 +30,9 @@ func (m *Manager) ResolveRelayKey(ctx context.Context, relayID int64, keyID, sup
 	if err != nil {
 		return "", err
 	}
+	if c.Provider == ProviderAIComing {
+		return "", safeError("请先创建 AIComing 调用账号，再手动绑定")
+	}
 	path := "/api/v1/keys/" + keyID
 	if c.Provider == "newapi" {
 		path = "/api/token/" + keyID

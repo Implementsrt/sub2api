@@ -23,6 +23,7 @@ type ComparisonAccount struct {
 }
 
 type ComparisonPrice struct {
+	Currency   string `json:"currency,omitempty"`
 	AccountID  int64  `json:"account_id"`
 	VersionID  int64  `json:"version_id"`
 	Model      string `json:"model"`
@@ -120,14 +121,14 @@ func (s *Store) Comparison(ctx context.Context, search string, accountID int64, 
 	if err = tx.QueryRowContext(ctx, `SELECT count(*)`+from, accountID, search).Scan(&out.Total); err != nil {
 		return nil, err
 	}
-	rows, err = tx.QueryContext(ctx, `SELECT a.id,v.id,p,v.catalog->'group'->>'multiplier'`+from+` ORDER BY p->>'model',a.id LIMIT $3 OFFSET $4`, accountID, search, pageSize, (page-1)*pageSize)
+	rows, err = tx.QueryContext(ctx, `SELECT a.id,v.id,p,v.catalog->'group'->>'multiplier',COALESCE(v.catalog->>'currency','')`+from+` ORDER BY p->>'model',a.id LIMIT $3 OFFSET $4`, accountID, search, pageSize, (page-1)*pageSize)
 	if err != nil {
 		return nil, err
 	}
 	for rows.Next() {
 		var item ComparisonPrice
 		var price []byte
-		if err = rows.Scan(&item.AccountID, &item.VersionID, &price, &item.Multiplier); err != nil {
+		if err = rows.Scan(&item.AccountID, &item.VersionID, &price, &item.Multiplier, &item.Currency); err != nil {
 			rows.Close()
 			return nil, err
 		}

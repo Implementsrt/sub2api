@@ -21,9 +21,9 @@ const details = computed(() => {
   const lines = [l.note, `${l.source}: ${e.source || '—'}`, `${l.group}: ${e.group || '—'}`, `${l.model}: ${e.model || '—'}`,
     `${l.version}: ${e.version_id || '—'}`, `${l.multiplier}: ${e.multiplier ?? '—'}`, `${l.at}: ${e.pricing_at || '—'}`, `${l.synced}: ${e.synced_at || '—'}`]
   if (e.price) {
-    lines.push(l.unit)
+    lines.push(e.currency === 'CNY' ? 'CNY / 百万 Token' : l.unit)
     for (const [label, value] of [[l.input, e.price.input], [l.output, e.price.output], [l.cacheRead, e.price.cache_read], [l.cacheWrite, e.price.cache_write],
-      [l.cache1h, e.price.cache_write_1h], [l.cache30m, e.price.cache_write_30m], [l.cache12h, e.price.cache_write_12h], [l.request, e.price.request]]) {
+      [l.cache1h, e.price.cache_write_1h], [l.cache30m, e.price.cache_write_30m], [l.cache12h, e.price.cache_write_12h], [e.currency === 'CNY' ? '每次请求（CNY）' : l.request, e.price.request]]) {
       if (value != null) lines.push(`${label}: ${value}`)
     }
     if (e.price.manual) lines.push(l.manual)

@@ -10,15 +10,18 @@
     <fieldset :disabled="busy || !state" class="space-y-4 disabled:opacity-60">
       <div v-if="!state?.source.relay_account_id" class="grid grid-cols-2 gap-4">
         <label class="space-y-1 text-sm"><span>{{ labels.provider }}</span>
-          <select v-model="form.provider" class="input" :disabled="!!state?.source.relay_account_id"><option value="newapi">New API</option><option value="sub2api">Sub2API</option></select>
+          <select v-model="form.provider" class="input" :disabled="!!state?.source.relay_account_id"><option value="newapi">New API</option><option value="sub2api">Sub2API</option><option v-if="form.provider === 'aicoming'" value="aicoming">AIComing</option></select>
         </label>
         <label class="space-y-1 text-sm"><span>{{ labels.baseUrl }}</span><input v-model.trim="form.base_url" class="input" type="url" placeholder="https://example.com" autocomplete="off" :disabled="!!state?.source.relay_account_id" /></label>
         <label v-if="form.provider === 'newapi'" class="space-y-1 text-sm"><span>{{ labels.userId }}</span><input v-model.trim="form.user_id" class="input" inputmode="numeric" :placeholder="labels.userIdHint" autocomplete="off" :disabled="!!state?.source.relay_account_id" /></label>
-        <label v-if="!state?.source.relay_account_id" class="space-y-1 text-sm"><span>{{ labels.token }}</span><input v-model="form.token" class="input" type="password" autocomplete="new-password" :placeholder="state?.source.has_credential ? labels.tokenSaved : ''" /></label>
+        <label v-if="form.provider !== 'aicoming'" class="space-y-1 text-sm"><span>{{ labels.token }}</span><input v-model="form.token" class="input" type="password" autocomplete="new-password" :placeholder="state?.source.has_credential ? labels.tokenSaved : ''" /></label>
       </div>
-      <p v-if="!state?.source.relay_account_id" class="text-xs text-gray-500">{{ labels.tokenHint }}</p>
-      <p v-if="state?.source.relay_account_id" class="text-xs text-gray-500">面板地址：{{ form.base_url }} · 登录凭证由所属中转站账号管理。</p>
-      <BrowserImportPanel v-else :account-id="accountId" :revision="state?.source.revision || 0" :config="form" @imported="receiveImport" />
+      <p v-if="form.provider === 'aicoming'" class="text-xs text-gray-500">AIComing 公开目录 · 人民币报价 · 官方折扣仅供参考。</p>
+      <template v-else>
+        <p v-if="!state?.source.relay_account_id" class="text-xs text-gray-500">{{ labels.tokenHint }}</p>
+        <p v-if="state?.source.relay_account_id" class="text-xs text-gray-500">面板地址：{{ form.base_url }} · 登录凭证由所属中转站账号管理。</p>
+        <BrowserImportPanel v-else :account-id="accountId" :revision="state?.source.revision || 0" :config="form" @imported="receiveImport" />
+      </template>
       <p v-if="form.browser_import_id" role="status" class="text-sm text-green-700">面板凭证已验证并暂存，请在 5 分钟内预览价格；应用后加密保存。</p>
       <div class="flex items-end gap-3">
         <label class="flex-1 space-y-1 text-sm"><span>{{ labels.group }}</span>
@@ -72,15 +75,22 @@
       <p v-if="catalog.pricing_source === 'builtin'" class="text-xs text-amber-700 dark:text-amber-400">价格来源：Sub2API 内置参考价格 × 上游分组倍率；上游未公布模型价格。</p>
       <p class="text-sm">{{ labels.supported }} {{ catalog.supported }} · {{ labels.unsupported }} {{ catalog.unsupported }} · {{ labels.multiplier }} {{ catalog.group.multiplier }}x</p>
       <p v-if="catalog.model_price_group" class="text-xs text-gray-500">{{ labels.modelPriceGroup }} · {{ catalog.model_price_group.name }}</p>
-      <p class="text-xs text-gray-500">{{ labels.unit }} · {{ labels.partial }}</p>
+      <p class="text-xs text-gray-500">{{ catalog.currency === 'CNY' ? '人民币 / 百万 Token。按次与规格报价另列。' : labels.unit }} · {{ labels.partial }}</p>
       <input v-model="search" class="input" :placeholder="labels.search" :aria-label="labels.search" />
       <div class="max-h-80 overflow-auto rounded-lg border border-gray-200 dark:border-dark-600">
         <table class="w-full text-left text-xs">
-          <thead class="sticky top-0 bg-gray-50 dark:bg-dark-800"><tr><th class="p-2">{{ labels.model }}</th><th class="p-2">{{ labels.input }}</th><th class="p-2">{{ labels.output }}</th><th class="p-2">{{ labels.cacheRead }}</th><th class="p-2">{{ labels.cacheWrite }}</th><th class="p-2">{{ labels.mode }}</th></tr></thead>
+          <thead class="sticky top-0 bg-gray-50 dark:bg-dark-800"><tr><th class="p-2">{{ labels.model }}</th><th class="p-2">{{ labels.input }}</th><th class="p-2">{{ labels.output }}</th><th class="p-2">{{ labels.cacheRead }}</th><th class="p-2">{{ labels.cacheWrite }}</th><th v-if="catalog.currency === 'CNY'" class="p-2">相对官方</th><th class="p-2">{{ labels.mode }}</th></tr></thead>
           <tbody><tr v-for="p in matchingModels" :key="p.model" class="border-t border-gray-100 dark:border-dark-700">
             <td class="p-2"><button type="button" class="text-primary-600 underline" :disabled="busy" :title="labels.editManual" @click="editOverride(p)">{{ p.model }}</button><span v-if="p.manual" class="ml-1 text-amber-700">{{ labels.manual }}</span></td>
             <td class="p-2">{{ p.input ?? '—' }}</td><td class="p-2">{{ p.output ?? '—' }}</td><td class="p-2">{{ p.cache_read ?? '—' }}</td><td class="p-2">{{ p.cache_write ?? '—' }}</td>
-            <td class="max-w-72 p-2">{{ p.mode === 'unavailable' ? p.reason : p.mode === 'per_request' ? `${labels.requestMode}: $${p.request}` : labels.tokenMode }}</td>
+            <td v-if="catalog.currency === 'CNY'" class="p-2">{{ formatOfficialDiscount(p.official_discount) }}</td>
+            <td class="max-w-72 p-2">
+              {{ p.mode === 'unavailable' ? p.reason : p.mode === 'per_request' ? labels.requestMode : labels.tokenMode }}
+              <span v-if="p.request && (p.mode === 'per_request' || catalog.currency === 'CNY')"> {{ catalog.currency === 'CNY' ? '¥' : '$' }}{{ p.request }}/次</span>
+              <details v-if="p.quoted_tiers?.length"><summary>规格参考价</summary><ul><li v-for="tier in p.quoted_tiers" :key="tier.label">
+                {{ tier.label }} · {{ tier.price == null ? `¥${tier.input ?? '—'} / ¥${tier.output ?? '—'}` : `¥${tier.price} / ${tier.unit === 'per_image' ? '张' : tier.unit === 'per_second' ? '秒' : '次'}` }}
+              </li></ul></details>
+            </td>
           </tr></tbody>
         </table>
       </div>
@@ -96,7 +106,7 @@
           <label class="text-sm">{{ labels.model }}<input v-model.trim="editor.model" class="input" /></label>
           <label class="text-sm">{{ labels.mode }}<select v-model="editor.mode" class="input"><option value="token">{{ labels.tokenMode }}</option><option value="per_request">{{ labels.requestMode }}</option></select></label>
           <template v-if="editor.mode === 'token'"><label v-for="field in priceFields" :key="field.key" class="text-sm">{{ field.label }}<input :value="editor[field.key] ?? ''" class="input" inputmode="decimal" @input="setPrice(field.key, $event)" /></label></template>
-          <label v-else class="text-sm">{{ labels.request }}<input :value="editor.request ?? ''" class="input" inputmode="decimal" @input="setPrice('request', $event)" /></label>
+          <label v-else class="text-sm">{{ form.provider === 'aicoming' ? '每次请求（CNY）' : labels.request }}<input :value="editor.request ?? ''" class="input" inputmode="decimal" @input="setPrice('request', $event)" /></label>
         </div>
         <div class="flex flex-wrap gap-2"><button type="button" class="btn btn-secondary" :disabled="!editor.model" @click="saveOverride">{{ labels.saveOverride }}</button><button type="button" class="btn btn-secondary" @click="clearEditor">{{ labels.clearEditor }}</button></div>
         <ul class="space-y-1 text-xs"><li v-for="p in form.overrides" :key="p.model" class="flex items-center gap-3"><button type="button" class="text-primary-600 underline" @click="editOverride(p)">{{ p.model }}</button><button type="button" class="text-red-600 underline" @click="removeOverride(p.model)">{{ labels.removeOverride }}</button></li></ul>
@@ -118,7 +128,7 @@ import { upstreamPricingAPI } from './api'
 import ActivityStatusPanel from './ActivityStatusPanel.vue'
 import BrowserImportPanel from './BrowserImportPanel.vue'
 import type { BrowserImportStatus } from '.'
-import { blankPrice, useUpstreamPricingLabels, type Catalog, type ModelPriceGroup, type Price, type Preview, type PricingConfig, type PricingGroup, type PricingState } from '.'
+import { blankPrice, formatOfficialDiscount, useUpstreamPricingLabels, type Catalog, type ModelPriceGroup, type Price, type Preview, type PricingConfig, type PricingGroup, type PricingState } from '.'
 
 const props = defineProps<{ accountId: number; defaultBaseUrl?: string }>()
 const emit = defineEmits<{ changed: [] }>()
@@ -160,7 +170,7 @@ const priceFields = computed<{ key: PriceField; label: string }[]>(() => [
 ])
 function setPrice(key: PriceField | 'request', event: Event) { const value = (event.target as HTMLInputElement).value.trim(); editor[key] = value === '' ? null : value }
 function clearEditor() { Object.assign(editor, blankPrice(), { input_token_limit: undefined, cache_write_1h: null, cache_write_30m: null, cache_write_12h: null }) }
-function editOverride(p: Price) { clearEditor(); Object.assign(editor, p, { mode: p.mode === 'unavailable' ? 'token' : p.mode }); editorOpen.value = true }
+function editOverride({ official_discount, quoted_tiers, ...p }: Price) { clearEditor(); Object.assign(editor, p, { mode: p.mode === 'unavailable' ? 'token' : p.mode }); editorOpen.value = true }
 function saveOverride() {
   if (!editor.model) return
   const p = { ...editor, manual: true, reason: undefined }
@@ -198,7 +208,13 @@ async function load() {
   if (value.source.relay_account_id) {
     try {
       const savedGroups = await upstreamPricingAPI.groups(props.accountId, value.source.revision, { ...form }, controller.signal)
-      if (alive) groups.value = savedGroups
+      if (alive) {
+        groups.value = savedGroups
+        if (form.provider === 'aicoming' && !form.group && savedGroups.length === 1) {
+          selectedGroup.value = groupKey(savedGroups[0]!)
+          baseline.value = connection()
+        }
+      }
     } catch { /* Keep the selected group available when the cached catalog cannot be read. */ }
   }
 }

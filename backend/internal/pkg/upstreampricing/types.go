@@ -41,25 +41,28 @@ type ModelPriceGroup struct {
 	Name string `json:"name"`
 }
 
-// Prices are USD per million tokens, before the upstream group multiplier.
+// Token prices are per million tokens in the catalog currency (default USD).
 // Nil means unknown; explicit zero is a valid price.
 type Price struct {
-	InputTokenLimit int     `json:"input_token_limit,omitempty"`
-	Model           string  `json:"model"`
-	Mode            string  `json:"mode"`
-	Input           *string `json:"input"`
-	Output          *string `json:"output"`
-	CacheRead       *string `json:"cache_read"`
-	CacheWrite      *string `json:"cache_write"`
-	CacheWrite1h    *string `json:"cache_write_1h,omitempty"`
-	CacheWrite30m   *string `json:"cache_write_30m,omitempty"`
-	CacheWrite12h   *string `json:"cache_write_12h,omitempty"`
-	Request         *string `json:"request"`
-	Reason          string  `json:"reason,omitempty"`
-	Manual          bool    `json:"manual,omitempty"`
+	InputTokenLimit  int               `json:"input_token_limit,omitempty"`
+	Model            string            `json:"model"`
+	Mode             string            `json:"mode"`
+	Input            *string           `json:"input"`
+	Output           *string           `json:"output"`
+	CacheRead        *string           `json:"cache_read"`
+	CacheWrite       *string           `json:"cache_write"`
+	CacheWrite1h     *string           `json:"cache_write_1h,omitempty"`
+	CacheWrite30m    *string           `json:"cache_write_30m,omitempty"`
+	CacheWrite12h    *string           `json:"cache_write_12h,omitempty"`
+	Request          *string           `json:"request"`
+	OfficialDiscount *OfficialDiscount `json:"official_discount,omitempty"`
+	QuotedTiers      []QuotedTier      `json:"quoted_tiers,omitempty"`
+	Reason           string            `json:"reason,omitempty"`
+	Manual           bool              `json:"manual,omitempty"`
 }
 
 type Catalog struct {
+	Currency        string           `json:"currency,omitempty"`
 	PricingSource   string           `json:"pricing_source,omitempty"`
 	Group           Group            `json:"group"`
 	ModelPriceGroup *ModelPriceGroup `json:"model_price_group,omitempty"`
@@ -89,6 +92,7 @@ type Usage struct {
 }
 
 type Estimate struct {
+	Currency       string                 `json:"currency,omitempty"`
 	ResponseCharge *upstreamcharge.Charge `json:"response_charge,omitempty"`
 	Status         string                 `json:"status"`
 	Amount         *string                `json:"amount"`
@@ -271,7 +275,7 @@ func finalize(c *Catalog, overrides []Price) error {
 
 // Calculate uses disjoint input buckets and applies the upstream multiplier once.
 func Calculate(c Catalog, u Usage) Estimate {
-	e := Estimate{Status: "unavailable", Model: u.Model, Group: c.Group.Name, Multiplier: c.Group.Multiplier, PricingAt: u.PricingAt}
+	e := Estimate{Status: "unavailable", Currency: c.Currency, Model: u.Model, Group: c.Group.Name, Multiplier: c.Group.Multiplier, PricingAt: u.PricingAt}
 	if u.ExtraUnits {
 		e.Reason = "请求包含尚未适配的图片、音频、工具或缓存存储计费维度"
 		return e
