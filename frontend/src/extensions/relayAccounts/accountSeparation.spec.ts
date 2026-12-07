@@ -9,7 +9,7 @@ import type { RelayAccount } from './api'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import { relayWalletChangedEvent } from './walletEvents'
 
-const api = vi.hoisted(() => ({ list: vi.fn(), keys: vi.fn(), reveal: vi.fn(), importKey: vi.fn(), bind: vi.fn(), unbind: vi.fn(), delete: vi.fn(), save: vi.fn(), reorder: vi.fn(), getById: vi.fn(), getGroups: vi.fn(), localAccounts: vi.fn() }))
+const api = vi.hoisted(() => ({ list: vi.fn(), keys: vi.fn(), reveal: vi.fn(), importKey: vi.fn(), bind: vi.fn(), unbind: vi.fn(), delete: vi.fn(), save: vi.fn(), refresh: vi.fn(), reorder: vi.fn(), getById: vi.fn(), getGroups: vi.fn(), localAccounts: vi.fn() }))
 vi.mock('./api', async importOriginal => ({ ...await importOriginal<typeof import('./api')>(), relayAPI: api }))
 vi.mock('@/api/admin/accounts', async importOriginal => ({ ...await importOriginal<typeof import('@/api/admin/accounts')>(), getById: api.getById, list: api.localAccounts }))
 vi.mock('@/api/admin/groups', async importOriginal => ({ ...await importOriginal<typeof import('@/api/admin/groups')>(), getAll: api.getGroups }))
@@ -39,6 +39,33 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers())
 
 describe('station logins and per-Key account settings', () => {
+  it('shows saved wallet failures and the result of a manual refresh in place', async () => {
+    const attempt = '2026-12-07T11:49:04Z'
+    const message = '/api/user/self · HTTP 401 · 上游身份验证失败'
+    api.list.mockResolvedValue([{ ...relay, wallet_attempt_at: attempt, wallet_error: message }])
+    let rejectRefresh!: (error: Error) => void
+    api.refresh.mockImplementationOnce(() => new Promise((_, reject) => { rejectRefresh = reject }))
+    const router = await routerAt('/admin/relay-accounts?relay=1')
+    const wrapper = mount(RelayAccountsView, { global: { plugins: [router], stubs: { AppLayout: { template: '<div><slot /></div>' }, teleport: true } } })
+    await flushPromises()
+    const result = wrapper.get('[aria-label="余额同步结果"]')
+    expect(result.text()).toContain(message)
+    expect(result.text()).toContain('最近尝试')
+    await button(wrapper, '刷新余额').trigger('click')
+    expect(result.text()).toContain('正在查询余额')
+    rejectRefresh(new Error('余额接口连接超时'))
+    await flushPromises()
+    expect(result.text()).toContain('余额同步失败')
+    expect(result.text()).toContain('余额接口连接超时')
+
+    const recovered = { ...relay, wallet_attempt_at: attempt, wallet_checked_at: attempt }
+    api.refresh.mockResolvedValueOnce(recovered)
+    api.list.mockResolvedValue([recovered])
+    await button(wrapper, '刷新余额').trigger('click'); await flushPromises()
+    expect(result.text()).toContain('余额同步成功')
+    expect(result.text()).not.toContain('余额接口连接超时')
+    wrapper.unmount()
+  })
   it('requires unbinding before deleting a station login', async () => {
     const router = await routerAt('/admin/relay-accounts?tab=sync')
     const wrapper = mount(RelayAccountsView, { global: { plugins: [router], stubs: { AppLayout: { template: '<div><slot /></div>' }, teleport: true } } })

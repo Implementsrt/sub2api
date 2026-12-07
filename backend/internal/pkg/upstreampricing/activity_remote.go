@@ -110,7 +110,7 @@ func (r *Remote) wallet(ctx context.Context, c Config) (string, error) {
 	}
 	text := stringValue(object(v["data"])["balance"])
 	if parseWalletNumber(text) == nil {
-		return "", safeError("站点未返回有效的钱包余额")
+		return "", safeError("/api/v1/auth/me · HTTP 200 · 站点未返回有效的钱包余额")
 	}
 	return text, nil
 }
@@ -122,7 +122,7 @@ func (r *Remote) newAPIWallet(ctx context.Context, c Config) (string, error) {
 	}
 	quota := parseWalletNumber(stringValue(object(user["data"])["quota"]))
 	if quota == nil || !quota.IsInt() {
-		return "", safeError("New API 未返回有效的剩余额度")
+		return "", safeError("/api/user/self · HTTP 200 · New API 未返回有效的剩余额度")
 	}
 	status, err := r.get(ctx, c, "/api/status")
 	if err != nil {
@@ -130,7 +130,7 @@ func (r *Remote) newAPIWallet(ctx context.Context, c Config) (string, error) {
 	}
 	unit := parseWalletNumber(stringValue(object(status["data"])["quota_per_unit"]))
 	if unit == nil || unit.Sign() <= 0 {
-		return "", safeError("New API 未公布有效的额度换算比例")
+		return "", safeError("/api/status · HTTP 200 · New API 未公布有效的额度换算比例")
 	}
 	balance := format(quota.Quo(quota, unit), 18)
 	if balance == "-0" {

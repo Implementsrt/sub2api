@@ -3,12 +3,14 @@ package upstreampricing
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"sync/atomic"
+	"syscall"
 	"testing"
 	"time"
 
@@ -36,6 +38,75 @@ func TestWalletDefaultProxyRouting(t *testing.T) {
 	require.NotSame(t, remote.Client.Transport, remote.walletClient.Transport)
 	require.Equal(t, 15*time.Second, remote.walletClient.Timeout)
 	require.Error(t, remote.walletClient.CheckRedirect(nil, nil))
+}
+
+func TestWalletDefaultProxyConnectionRefusedFallsBackToDirect(t *testing.T) {
+	var directCalls int
+	panel := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		directCalls++
+		require.Equal(t, "/api/v1/auth/me", req.URL.Path)
+		_, _ = w.Write([]byte(`{"data":{"balance":"2"}}`))
+	}))
+	defer panel.Close()
+	panelURL, err := url.Parse(panel.URL)
+	require.NoError(t, err)
+	panelURL.Host = "panel.invalid"
+
+	remote := NewRemote("")
+	transport := remote.Client.Transport.(*http.Transport)
+	transport.Proxy = nil
+	transport.DialContext = func(ctx context.Context, network, address string) (net.Conn, error) {
+		require.Equal(t, "panel.invalid:80", address)
+		return (&net.Dialer{}).DialContext(ctx, network, panel.Listener.Addr().String())
+	}
+	walletTransport := remote.walletClient.Transport.(*http.Transport)
+	walletTransport.DialContext = func(_ context.Context, _, address string) (net.Conn, error) {
+		require.Equal(t, "127.0.0.1:7890", address)
+		return nil, syscall.ECONNREFUSED
+	}
+	config := Config{Provider: "sub2api", BaseURL: panelURL.String(), Token: "synthetic-panel"}
+	balance, err := remote.wallet(context.Background(), config)
+	require.NoError(t, err)
+	require.Equal(t, "2", balance)
+	require.Equal(t, 1, directCalls)
+
+	walletTransport.DialContext = func(context.Context, string, string) (net.Conn, error) {
+		return nil, fmt.Errorf("synthetic proxy failure")
+	}
+	_, err = remote.wallet(context.Background(), config)
+	require.ErrorContains(t, err, "无法通过余额代理连接")
+	require.Equal(t, 1, directCalls)
+}
+
+func TestWalletReportsUpstreamStatusAndSafeMessage(t *testing.T) {
+	const safeMessage = "无权进行此操作，New-Api-User 与登录用户不匹配"
+	for _, test := range []struct {
+		name   string
+		status int
+		reply  string
+		want   string
+	}{
+		{"credential rejected", 401, `{"message":"synthetic-panel"}`, "HTTP 401 · 上游身份验证失败"},
+		{"known response", 200, `{"success":false,"message":"` + safeMessage + `"}`, "HTTP 200 · " + safeMessage},
+		{"application code", 403, `{"code":1002,"message":{"token":"synthetic-panel"}}`, "HTTP 403 / 上游代码 1002 · 上游拒绝访问"},
+		{"redirect", 302, "", "HTTP 302 · 余额接口返回重定向"},
+		{"HTML response", 200, "<html>synthetic-panel</html>", "HTTP 200 · 响应不是有效的 JSON"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			panel := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+				require.Equal(t, "/api/user/self", req.URL.Path)
+				if test.status == 302 {
+					w.Header().Set("Location", "http://127.0.0.1:1/another-path")
+				}
+				w.WriteHeader(test.status)
+				_, _ = w.Write([]byte(test.reply))
+			}))
+			defer panel.Close()
+			_, err := NewRemote("").wallet(context.Background(), Config{Provider: "newapi", BaseURL: panel.URL, Token: "synthetic-panel"})
+			require.ErrorContains(t, err, "/api/user/self · "+test.want)
+			require.NotContains(t, err.Error(), "synthetic-panel")
+		})
+	}
 }
 
 func TestWalletAndSpendUseConfiguredProxy(t *testing.T) {

@@ -64,13 +64,13 @@ func (r *Remote) aiComingWallet(ctx context.Context, base, key string) (string, 
 	}
 	req.Header.Set("Authorization", "Bearer "+key)
 	req.Header.Set("Accept", "application/json")
-	value, err := r.readAIComingJSON(req)
+	value, err := r.forWallet().readAIComingJSON(req)
 	if err != nil {
-		return "", err
+		return "", safeError("/v1/balance · " + err.Error())
 	}
 	balance := parseWalletNumber(stringValue(value["balance"]))
 	if value["object"] != "balance" || value["currency"] != "CNY" || balance == nil {
-		return "", safeError("AIComing 未返回有效的人民币余额")
+		return "", safeError("/v1/balance · HTTP 200 · AIComing 未返回有效的人民币余额")
 	}
 	return format(balance, 4), nil
 }
@@ -93,9 +93,12 @@ func (r *Remote) fetchAIComing(ctx context.Context, overrides []Price) (Catalog,
 // Try the general client first so container deployments do not depend on a
 // proxy bound to the desktop loopback address.
 func (r *Remote) readAIComingJSON(req *http.Request) (map[string]any, error) {
-	v, err := r.readJSON(req, false)
+	remote := *r
+	remote.walletClient = nil
+	v, err := remote.readJSON(req, false)
 	if err != nil && r.walletClient != nil && req.Context().Err() == nil {
-		if viaProxy, proxyErr := r.forWallet().readJSON(req, false); proxyErr == nil {
+		remote.Client = r.walletClient
+		if viaProxy, proxyErr := remote.readJSON(req, false); proxyErr == nil {
 			return viaProxy, nil
 		}
 	}

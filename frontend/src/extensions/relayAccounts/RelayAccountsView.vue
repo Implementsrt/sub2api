@@ -39,8 +39,22 @@
           <template v-if="current">
             <nav class="flex flex-wrap items-center justify-between gap-3" aria-label="中转站账号详情">
               <div class="flex gap-2"><button v-for="item in tabs" :key="item.id" class="btn" :class="tab === item.id ? 'btn-primary' : 'btn-secondary'" :disabled="busy" @click="switchTab(item.id)">{{ item.label }}</button></div>
-              <div class="ml-auto flex flex-wrap gap-2"><button class="btn btn-secondary" :disabled="busy" @click="editRelay">编辑</button><button class="btn btn-secondary" :disabled="busy" @click="refreshWallet">刷新余额</button><a :href="rechargeURL(current)" target="_blank" rel="noopener noreferrer" class="btn btn-primary">前往充值 ↗</a><button class="btn btn-danger" :disabled="busy" :title="hasBindings ? '请先解除全部 Key 绑定' : '删除中转站账号'" @click="requestDelete">删除</button></div>
+              <div class="ml-auto flex flex-wrap gap-2"><button class="btn btn-secondary" :disabled="busy" @click="editRelay">编辑</button><button class="btn btn-secondary" :disabled="busy" @click="refreshWallet">{{ walletRefreshing ? '正在刷新余额…' : '刷新余额' }}</button><a :href="rechargeURL(current)" target="_blank" rel="noopener noreferrer" class="btn btn-primary">前往充值 ↗</a><button class="btn btn-danger" :disabled="busy" :title="hasBindings ? '请先解除全部 Key 绑定' : '删除中转站账号'" @click="requestDelete">删除</button></div>
             </nav>
+            <div v-if="tab === 'sync' || current.wallet_error || walletRefreshError" class="card space-y-3 p-5 text-sm" aria-label="余额同步结果" aria-live="polite">
+              <p class="font-medium">{{ walletStatus }}</p>
+              <dl class="flex flex-wrap gap-x-6 gap-y-2 text-gray-500">
+                <div><dt>最后成功</dt><dd>{{ date(current.wallet_checked_at) }}</dd></div>
+                <div><dt>最近尝试</dt><dd>{{ date(current.wallet_attempt_at) }}</dd></div>
+                <div><dt>下次周期检查</dt><dd>{{ date(current.next_wallet_at) }}</dd></div>
+              </dl>
+              <p v-if="!walletRefreshing && (walletRefreshError || current.wallet_error)" class="break-words text-amber-700 dark:text-amber-400">{{ walletRefreshError || current.wallet_error }}</p>
+              <template v-if="tab === 'sync'">
+                <p class="text-gray-500">每 5 分钟检查一次。上一周期有上游调用时自动查询余额，也可随时手动刷新。查询失败时保留上次成功的余额。</p>
+                <p v-if="current.provider === 'aicoming'" class="text-gray-500">AIComing 余额从调用接口读取，今日消耗暂不可用。</p>
+                <p v-else class="text-gray-500">余额查询优先使用代理。未显式配置代理且本机默认代理拒绝连接时，会尝试直连。</p>
+              </template>
+            </div>
             <div v-if="tab === 'keys' && current.provider === 'aicoming'" class="card space-y-4 p-5">
               <p class="text-sm text-gray-500">在账号管理创建 AIComing API Key 账号后，可在这里绑定。同一个钱包下的账号可共用一条中转站记录。</p>
               <div class="flex gap-2">
@@ -84,12 +98,6 @@
               </form>
             </div>
             <div v-if="tab === 'sync'" class="card space-y-3 p-5 text-sm">
-              <p>余额更新时间：{{ date(current.wallet_checked_at) }}</p><p>最近查询：{{ date(current.wallet_attempt_at) }}</p><p>下次周期检查：{{ date(current.next_wallet_at) }}</p>
-              <p v-if="current.wallet_error" class="text-amber-700">{{ current.wallet_error }}</p>
-              <p class="text-gray-500">后台每 5 分钟检查一次；上一周期所有绑定账号都没有上游调用时跳过余额查询。首次添加、重新绑定和手动刷新可立即查询。充值后无调用时，可使用“刷新余额”确认到账。</p>
-              <p class="text-gray-500">余额同步独立于价格自动同步开关。同步失败保留上次余额和成功时间。</p>
-              <p v-if="current.provider === 'aicoming'" class="text-gray-500">AIComing 余额从调用接口读取，今日消耗暂不可用。</p>
-              <p v-else class="text-gray-500">余额和今日消耗默认通过代理同步；本机面板默认直连。</p>
               <button class="btn btn-secondary text-amber-700" :disabled="busy || !!current.bindings.length" @click="archiveRelay">归档中转站账号</button><p class="text-xs text-gray-500">解除全部绑定后可归档；历史定价记录保留。</p>
             </div>
           </template>
@@ -142,6 +150,13 @@ const aiComingAccount = ref(0)
 const tab = ref(tabs.value.some(t => t.id === route.query.tab) ? String(route.query.tab) : 'keys')
 const editing = ref(false)
 const busy = ref(false)
+const walletRefreshing = ref(false)
+const walletRefreshError = ref('')
+const walletStatus = computed(() => {
+  if (walletRefreshing.value) return '正在查询余额'
+  if (walletRefreshError.value || current.value?.wallet_error) return '余额同步失败'
+  return current.value?.wallet_checked_at ? '余额同步成功' : '等待首次余额同步'
+})
 const loading = ref(false)
 const error = ref('')
 const notice = ref('')
@@ -179,18 +194,22 @@ const secretNotice = ref('')
 let secretTimer: ReturnType<typeof setTimeout> | undefined
 let secretGeneration = 0
 let alive = true
+let listGeneration = 0
 let keyGeneration = 0
 let keyController: AbortController | undefined
 const controller = new AbortController()
 const date = (value: string | null | undefined) => value ? new Date(value).toLocaleString() : '尚无'
 function clearSecret() { secretGeneration++; revealed.value = null; secretNotice.value = ''; if (secretTimer) clearTimeout(secretTimer) }
 function cancelImport() { importForm.api_key = ''; importKey.value = null }
-function resetDetails() { keyGeneration++; keyController?.abort(); keysLoading.value = false; keysLoaded.value = false; keys.value = { items: [], page: 1, total: 0 }; keysError.value = ''; for (const key of Object.keys(rowBindings)) delete rowBindings[key]; cancelImport(); clearSecret(); unbindTarget.value = null; deleteTarget.value = null; noticeAccount.value = 0 }
+function resetDetails() { keyGeneration++; keyController?.abort(); keysLoading.value = false; keysLoaded.value = false; keys.value = { items: [], page: 1, total: 0 }; keysError.value = ''; for (const key of Object.keys(rowBindings)) delete rowBindings[key]; cancelImport(); clearSecret(); unbindTarget.value = null; deleteTarget.value = null; noticeAccount.value = 0; walletRefreshError.value = '' }
 async function reload() {
+  const generation = ++listGeneration
   loading.value = true
   try {
     const value = (await relayAPI.list(controller.signal)).filter(relay => !deletedRelays.has(relay.id))
-    if (!alive) return
+    if (!alive || generation !== listGeneration) return
+    const refreshed = value.find(relay => relay.id === selectedId.value)
+    if (refreshed && refreshed.wallet_attempt_at !== current.value?.wallet_attempt_at) walletRefreshError.value = ''
     relays.value = value
     if (selectedId.value && !value.some(r => r.id === selectedId.value)) selectedId.value = 0
     if (!selectedId.value && !editing.value && value.length) {
@@ -198,8 +217,8 @@ async function reload() {
       selectedId.value = (forAccount || value[0])!.id
     }
     if (!value.length && !editing.value) newRelay()
-  } catch (e) { if (alive) error.value = (e as Error).message || '列表读取失败' }
-  finally { loading.value = false }
+  } catch (e) { if (alive && generation === listGeneration) error.value = (e as Error).message || '列表读取失败' }
+  finally { if (generation === listGeneration) loading.value = false }
 }
 async function run(action: () => Promise<void>) {
   if (busy.value) return
@@ -312,7 +331,27 @@ function confirmUnbind() {
   if (!target || target.relayId !== selectedId.value) return
   return run(async () => { await relayAPI.unbind(target.relayId, target.accountId); if (!alive) return; unbindTarget.value = null; await reload(); resetRowBindings(true); notice.value = '已解除绑定' })
 }
-function refreshWallet() { return run(async () => { try { const result = await relayAPI.refresh(selectedId.value); if (alive) notifyRelayWalletChanged(result); notice.value = '余额已更新' } finally { await reload() } }) }
+function refreshWallet() {
+  return run(async () => {
+    const id = selectedId.value
+    switchTab('sync')
+    walletRefreshError.value = ''
+    walletRefreshing.value = true
+    try {
+      const result = await relayAPI.refresh(id)
+      if (alive) {
+        relays.value = relays.value.map(relay => relay.id === id ? { ...result, bindings: relay.bindings } : relay)
+        notifyRelayWalletChanged(result)
+        await reload()
+      }
+    } catch (e) {
+      await reload()
+      if (alive && selectedId.value === id) walletRefreshError.value = (e as Error).message || '余额刷新失败，请重试'
+    } finally {
+      walletRefreshing.value = false
+    }
+  })
+}
 function requestDelete() {
   const relay = current.value
   if (!relay || busy.value) return
@@ -340,6 +379,12 @@ function confirmDelete() {
 function archiveRelay() { return run(async () => { if (!current.value) return; const relay = current.value; await relayAPI.archive(relay.id, relay.revision); notifyRelayWalletChanged({ ...relay, pinned: false }); selectedId.value = 0; resetDetails(); await reload(); notice.value = '中转站账号已归档' }) }
 watch(() => importForm.platform, () => { importForm.group_ids = [] })
 watch(selectedId, () => { aiComingAccount.value = 0; if (selectedId.value) void loadKeys() })
+watch(() => [route.query.relay, route.query.tab], ([id, targetTab]) => {
+  if (targetTab !== 'sync') return
+  const relay = relays.value.find(item => item.id === Number(id))
+  if (relay) selectRelay(relay)
+  switchTab('sync')
+})
 onMounted(async () => {
   // Existing bookmarks to the former station pricing pane now open the actual Key account.
   if (route.query.tab === 'pricing' && Number(route.query.account) > 0) { await router.replace(accountSettingsLink(Number(route.query.account))); return }

@@ -105,15 +105,15 @@ func (m *Manager) SyncRelayWallet(ctx context.Context, id int64, manual bool, no
 	c.Token, err = m.Cipher.Decrypt(v.Credential)
 	message := ""
 	var balance *string
-	if err == nil {
-		var value string
-		value, err = m.Remote.wallet(ctx, c)
-		if err == nil {
+	if err != nil {
+		message = "面板凭证无法解密，请重新保存面板访问令牌"
+	} else {
+		value, err := m.Remote.wallet(ctx, c)
+		if err != nil {
+			message, _ = PublicMessage(err)
+		} else {
 			balance = &value
 		}
-	}
-	if err != nil {
-		message = "余额刷新失败，请检查面板凭证、权限或站点状态"
 	}
 	if balance != nil {
 		// Missing statistics must never prevent publishing a valid wallet balance.

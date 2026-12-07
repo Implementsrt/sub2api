@@ -17,10 +17,14 @@ import (
 )
 
 type Remote struct {
-	Client         *http.Client
-	OfficialPrices func() []Price
-	walletClient   *http.Client
+	Client             *http.Client
+	OfficialPrices     func() []Price
+	walletClient       *http.Client
+	walletMode         bool
+	defaultWalletProxy bool
 }
+
+var errPanelRedirect = safeError("定价接口不接受跳转")
 
 func NewRemote(proxyURL string) *Remote {
 	t := http.DefaultTransport.(*http.Transport).Clone()
@@ -29,8 +33,9 @@ func NewRemote(proxyURL string) *Remote {
 			t.Proxy = http.ProxyURL(p)
 		}
 	}
-	r := &Remote{Client: &http.Client{Transport: t, Timeout: 15 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return safeError("定价接口不接受跳转") }}}
+	r := &Remote{Client: &http.Client{Transport: t, Timeout: 15 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return errPanelRedirect }}}
 	r.walletClient = newWalletClient(r.Client, proxyURL)
+	r.defaultWalletProxy = strings.TrimSpace(proxyURL) == ""
 	return r
 }
 
@@ -110,16 +115,34 @@ func (r *Remote) request(ctx context.Context, c Config, method, path string) (ma
 	if c.Provider == "newapi" && c.UserID != "" {
 		req.Header.Set("New-Api-User", c.UserID)
 	}
-	return r.readJSON(req, path == "/api/v1/model-plaza")
+	v, err := r.readJSON(req, path == "/api/v1/model-plaza")
+	if err != nil && r.walletMode {
+		endpoint, _, _ := strings.Cut(path, "?")
+		return nil, safeError(endpoint + " · " + err.Error())
+	}
+	return v, err
 }
 
 func (r *Remote) readJSON(req *http.Request, modelPlaza bool) (map[string]any, error) {
-	resp, err := r.Client.Do(req)
+	resp, err := r.doPanelRequest(req)
 	if err != nil {
+		if r.walletMode {
+			if resp != nil && errors.Is(err, errPanelRedirect) {
+				return nil, safeError(fmt.Sprintf("HTTP %d · 余额接口返回重定向，请检查面板地址", resp.StatusCode))
+			}
+			return nil, walletNetworkError(err)
+		}
 		return nil, safeError("连接定价接口失败、超时或发生跳转，请检查面板地址与网络")
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != 200 {
+		if r.walletMode {
+			var reply map[string]any
+			decoder := json.NewDecoder(io.LimitReader(resp.Body, 4096))
+			decoder.UseNumber()
+			_ = decoder.Decode(&reply)
+			return nil, walletResponseError(resp.StatusCode, reply)
+		}
 		if modelPlaza && (resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusMethodNotAllowed) {
 			return nil, errPriceCatalogUnavailable
 		}
@@ -127,18 +150,30 @@ func (r *Remote) readJSON(req *http.Request, modelPlaza bool) (map[string]any, e
 	}
 	b, err := io.ReadAll(io.LimitReader(resp.Body, 4000001))
 	if err != nil || len(b) > 4000000 {
+		if r.walletMode {
+			return nil, safeError("HTTP 200 · 响应读取失败或超过大小限制")
+		}
 		return nil, safeError("定价接口响应过大或读取失败")
 	}
 	var v map[string]any
 	d := json.NewDecoder(strings.NewReader(string(b)))
 	d.UseNumber()
 	if d.Decode(&v) != nil || v == nil {
+		if r.walletMode {
+			return nil, safeError("HTTP 200 · 响应不是有效的 JSON，可能是登录页或站点验证页")
+		}
 		return nil, safeError("站点未返回兼容的 JSON，可能是登录页或验证页")
 	}
 	if ok, present := v["success"].(bool); present && !ok {
+		if r.walletMode {
+			return nil, walletResponseError(resp.StatusCode, v)
+		}
 		return nil, safeError("站点拒绝查询，请检查面板凭证与分组权限")
 	}
 	if code, present := v["code"]; present && fmt.Sprint(code) != "0" && fmt.Sprint(code) != "200" {
+		if r.walletMode {
+			return nil, walletResponseError(resp.StatusCode, v)
+		}
 		return nil, safeError("站点拒绝查询，请检查面板凭证与接口版本")
 	}
 	return v, nil
