@@ -42,6 +42,10 @@
 
 预览：`powershell -NoProfile -ExecutionPolicy Bypass -File deploy/fork-local/cleanup.ps1 -DryRun`；执行时去掉 `-DryRun`，可用 `-KeepReleases 3` 调整（2–10）。清理策略测试：`powershell -NoProfile -ExecutionPolicy Bypass -File deploy/fork-local/test-retention.ps1`，仅移动合成测试文件，不操作真实版本或系统回收站。仅调整维护脚本时不重新编译或递增应用版本。
 
+## 仅同步远端的快速更新
+
+当前 Windows 部署仅同步远端代码、没有本地修改或合并适配时，使用 `build.ps1 -SkipTests` 跳过构建内置的语言包测试，然后直接执行 `restart-local.cmd`。生产编译、备份、版本和启动健康检查保留。新增功能或修复先完成相关检查；无需重复运行无关的全量测试。`-SkipTests` 不跳过 Windows 构建所需的 TypeScript 检查。
+
 ## WSL/Docker 运行环境
 
 本机选择 WSL 部署时使用 `./deploy/fork-local/build.ps1 -Target WSL`，由同一构建入口生成并发布待启用镜像，不依赖 Windows Go/PostgreSQL。成功后根目录 `restart-local.cmd` 自动转交 WSL 启用流程；本次构建不会停止当前服务。只读标题挂载、备份、恢复边界和镜像保留策略见 `deploy/WSL.md`。

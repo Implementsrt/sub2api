@@ -19,7 +19,7 @@ import { useRoute } from 'vue-router'
 import { watch } from 'vue'
 import { relayAPI, rechargeURL, walletHint, walletLow, type RelayAccount } from './api'
 import WalletAmount from './WalletAmount.vue'
-import { relayWalletChangedEvent } from './walletEvents'
+import { relayDeletedEvent, relayWalletChangedEvent } from './walletEvents'
 const relays = ref<RelayAccount[]>([])
 const failed = ref(false)
 const sorting = ref(false)
@@ -33,6 +33,7 @@ let loadGeneration = 0
 let suppressClickUntil = 0
 let walletChangeSequence = 0
 const changedWallets = new Map<number, { relay: RelayAccount; sequence: number }>()
+const deletedWallets = new Set<number>()
 async function load() {
   if (loading || sorting.value || draggedId.value !== null) return
   const generation = ++loadGeneration
@@ -41,7 +42,7 @@ async function load() {
   try {
     const value = await relayAPI.list(controller.signal)
     if (alive && generation === loadGeneration) {
-      relays.value = value.map(relay => {
+      relays.value = value.filter(relay => !deletedWallets.has(relay.id)).map(relay => {
         const changed = changedWallets.get(relay.id)
         if (!changed) return relay
         if (changed.sequence <= changesBeforeLoad && relay.revision >= changed.relay.revision) { changedWallets.delete(relay.id); return relay }
@@ -55,11 +56,19 @@ async function load() {
 }
 function walletChanged(event: Event) {
   const relay = (event as CustomEvent<RelayAccount>).detail
-  if (!relay?.id) return
+  if (!relay?.id || deletedWallets.has(relay.id)) return
   changedWallets.set(relay.id, { relay, sequence: ++walletChangeSequence })
   const index = relays.value.findIndex(item => item.id === relay.id)
   if (index < 0) relays.value.push(relay)
   else relays.value[index] = { ...relays.value[index]!, ...relay }
+  failed.value = false
+}
+function walletDeleted(event: Event) {
+  const id = (event as CustomEvent<number>).detail
+  if (!Number.isSafeInteger(id) || id <= 0) return
+  deletedWallets.add(id)
+  changedWallets.delete(id)
+  relays.value = relays.value.filter(relay => relay.id !== id)
   failed.value = false
 }
 function startDrag(event: DragEvent, id: number) {
@@ -97,6 +106,7 @@ watch(() => route.fullPath, () => { void load() })
 onMounted(load)
 window.addEventListener('relay-wallet-order-changed', load)
 window.addEventListener(relayWalletChangedEvent, walletChanged)
+window.addEventListener(relayDeletedEvent, walletDeleted)
 const timer = setInterval(() => { if (!document.hidden) void load() }, 60000)
-onBeforeUnmount(() => { alive = false; controller.abort(); clearInterval(timer); window.removeEventListener('relay-wallet-order-changed', load); window.removeEventListener(relayWalletChangedEvent, walletChanged) })
+onBeforeUnmount(() => { alive = false; controller.abort(); clearInterval(timer); window.removeEventListener('relay-wallet-order-changed', load); window.removeEventListener(relayWalletChangedEvent, walletChanged); window.removeEventListener(relayDeletedEvent, walletDeleted) })
 </script>

@@ -3,6 +3,7 @@ param(
     [string]$GoExe,
     [ValidateSet('Windows', 'WSL')][string]$Target = 'Windows',
     [string]$Distribution = 'Ubuntu-24.04',
+    [switch]$SkipTests,
     [string]$RuntimePath = (Join-Path $PSScriptRoot '..\..\local-runtime')
 )
 $ErrorActionPreference = 'Stop'
@@ -45,8 +46,10 @@ try {
     $candidatePath = Join-Path $RuntimePath "builds\sub2api-$Version-$([Guid]::NewGuid().ToString('N')).exe"
     Push-Location (Join-Path $repoPath 'frontend')
     try {
-        & node node_modules/vitest/vitest.mjs run src/i18n/__tests__/localeKeyCompleteness.spec.ts
-        if ($LASTEXITCODE -ne 0) { throw 'Frontend locale checks failed.' }
+        if (!$SkipTests) {
+            & node node_modules/vitest/vitest.mjs run src/i18n/__tests__/localeKeyCompleteness.spec.ts
+            if ($LASTEXITCODE -ne 0) { throw 'Frontend locale checks failed.' }
+        }
         & node node_modules/vue-tsc/bin/vue-tsc.js -b
         if ($LASTEXITCODE -ne 0) { throw 'Frontend type check failed.' }
         & node node_modules/vite/bin/vite.js build

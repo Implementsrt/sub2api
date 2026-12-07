@@ -38,7 +38,7 @@
           <template v-if="current">
             <nav class="flex flex-wrap items-center justify-between gap-3" aria-label="中转站账号详情">
               <div class="flex gap-2"><button v-for="item in tabs" :key="item.id" class="btn" :class="tab === item.id ? 'btn-primary' : 'btn-secondary'" :disabled="busy" @click="switchTab(item.id)">{{ item.label }}</button></div>
-              <div class="ml-auto flex gap-2"><button class="btn btn-secondary" :disabled="busy" @click="editRelay">编辑</button><button class="btn btn-secondary" :disabled="busy" @click="refreshWallet">刷新余额</button><a :href="rechargeURL(current)" target="_blank" rel="noopener noreferrer" class="btn btn-primary">前往充值 ↗</a></div>
+              <div class="ml-auto flex flex-wrap gap-2"><button class="btn btn-secondary" :disabled="busy" @click="editRelay">编辑</button><button class="btn btn-secondary" :disabled="busy" @click="refreshWallet">刷新余额</button><a :href="rechargeURL(current)" target="_blank" rel="noopener noreferrer" class="btn btn-primary">前往充值 ↗</a><button class="btn btn-danger" :disabled="busy" :title="hasBindings ? '请先解除全部 Key 绑定' : '删除中转站账号'" @click="requestDelete">删除</button></div>
             </nav>
             <div v-if="tab === 'keys'" class="card space-y-4 p-5">
               <div class="flex flex-wrap items-center justify-between gap-3"><p class="text-sm text-gray-500">全部上游 Key 可直接关联本地调用账号，也可添加为新账号。</p><button class="btn btn-secondary shrink-0" :disabled="keysLoading || busy" @click="loadKeys(true)">刷新 Key</button></div>
@@ -86,6 +86,12 @@
       <p v-if="secretNotice" role="status" class="mt-3 text-sm text-green-700 dark:text-green-400">{{ secretNotice }}</p>
       <template #footer><button type="button" class="btn btn-secondary" @click="clearSecret">关闭</button><button type="button" class="btn btn-primary" @click="copySecret">复制 Key</button></template>
     </BaseDialog>
+    <BaseDialog :show="!!deleteTarget" title="删除中转站账号" width="narrow" close-on-click-outside @close="cancelDelete">
+      <p class="text-sm text-gray-600 dark:text-gray-400">确认删除中转站账号“{{ deleteTarget?.name }}”？</p>
+      <p class="mt-2 text-sm text-gray-500">本地调用账号和历史使用记录会保留。</p>
+      <p v-if="error" role="alert" class="mt-3 text-sm text-red-600">{{ error }}</p>
+      <template #footer><button type="button" class="btn btn-secondary" :disabled="busy" @click="cancelDelete">取消</button><button type="button" class="btn btn-danger" :disabled="busy" @click="confirmDelete">{{ busy ? '正在删除…' : '确认删除' }}</button></template>
+    </BaseDialog>
     <BaseDialog :show="!!unbindTarget" title="确认解绑" width="narrow" close-on-click-outside @close="cancelUnbind">
       <p class="text-sm text-gray-600 dark:text-gray-400">确认解除本地账号“{{ unbindTarget?.name }}”与此中转站 Key 的绑定？</p>
       <p v-if="error" role="alert" class="mt-3 text-sm text-red-600">{{ error }}</p>
@@ -102,7 +108,7 @@ import BaseDialog from '@/components/common/BaseDialog.vue'
 import PlatformIcon from '@/components/common/PlatformIcon.vue'
 import { platformBadgeLightClass, platformLabel } from '@/utils/platformColors'
 import WalletAmount from './WalletAmount.vue'
-import { notifyRelayWalletChanged } from './walletEvents'
+import { notifyRelayDeleted, notifyRelayWalletChanged } from './walletEvents'
 import { accountSettingsLink } from './accountEditor'
 import * as accountsAPI from '@/api/admin/accounts'
 import * as groupsAPI from '@/api/admin/groups'
@@ -136,6 +142,7 @@ const importForm = reactive({ name: '', platform: 'openai', base_url: '', concur
 const localGroups = ref<AdminGroup[]>([])
 const localAccounts = ref<AccountListItem[]>([])
 const keySnapshots = new Map<number, RelayKeyPage>()
+const deletedRelays = new Set<number>()
 const rowBindings = reactive<Record<string, number>>({})
 const keyBindings = (key: RelayKey) => current.value?.bindings.filter(b => b.remote_key_id === key.id) || []
 const keyPlatforms = (key: RelayKey) => [...new Set(keyBindings(key).map(b => b.platform).filter(Boolean))]
@@ -150,6 +157,7 @@ const localAccountOptions = computed(() => {
 function resetRowBindings(force = false) { for (const key of keys.value.items) if (force || rowBindings[key.id] === undefined) rowBindings[key.id] = keyBindings(key)[0]?.account_id || 0 }
 const revealed = ref<{ name: string; value: string } | null>(null)
 const unbindTarget = ref<{ relayId: number; accountId: number; name: string } | null>(null)
+const deleteTarget = ref<RelayAccount | null>(null)
 const secretNotice = ref('')
 let secretTimer: ReturnType<typeof setTimeout> | undefined
 let secretGeneration = 0
@@ -160,11 +168,11 @@ const controller = new AbortController()
 const date = (value: string | null | undefined) => value ? new Date(value).toLocaleString() : '尚无'
 function clearSecret() { secretGeneration++; revealed.value = null; secretNotice.value = ''; if (secretTimer) clearTimeout(secretTimer) }
 function cancelImport() { importForm.api_key = ''; importKey.value = null }
-function resetDetails() { keyGeneration++; keyController?.abort(); keysLoading.value = false; keysLoaded.value = false; keys.value = { items: [], page: 1, total: 0 }; keysError.value = ''; for (const key of Object.keys(rowBindings)) delete rowBindings[key]; cancelImport(); clearSecret(); unbindTarget.value = null; noticeAccount.value = 0 }
+function resetDetails() { keyGeneration++; keyController?.abort(); keysLoading.value = false; keysLoaded.value = false; keys.value = { items: [], page: 1, total: 0 }; keysError.value = ''; for (const key of Object.keys(rowBindings)) delete rowBindings[key]; cancelImport(); clearSecret(); unbindTarget.value = null; deleteTarget.value = null; noticeAccount.value = 0 }
 async function reload() {
   loading.value = true
   try {
-    const value = await relayAPI.list(controller.signal)
+    const value = (await relayAPI.list(controller.signal)).filter(relay => !deletedRelays.has(relay.id))
     if (!alive) return
     relays.value = value
     if (selectedId.value && !value.some(r => r.id === selectedId.value)) selectedId.value = 0
@@ -276,6 +284,30 @@ function confirmUnbind() {
   return run(async () => { await relayAPI.unbind(target.relayId, target.accountId); if (!alive) return; unbindTarget.value = null; await reload(); resetRowBindings(true); notice.value = '已解除绑定' })
 }
 function refreshWallet() { return run(async () => { try { const result = await relayAPI.refresh(selectedId.value); if (alive) notifyRelayWalletChanged(result); notice.value = '余额已更新' } finally { await reload() } }) }
+function requestDelete() {
+  const relay = current.value
+  if (!relay || busy.value) return
+  clearSecret(); error.value = ''; notice.value = ''
+  if (relay.bindings.length) {
+    switchTab('keys')
+    error.value = `此中转站账号已绑定 ${relay.bindings.length} 个 Key 账号，请先解除全部绑定后再删除`
+    return
+  }
+  deleteTarget.value = relay
+}
+function cancelDelete() { if (!busy.value) deleteTarget.value = null }
+function confirmDelete() {
+  const target = deleteTarget.value
+  if (!target || target.id !== selectedId.value) return
+  return run(async () => {
+    await relayAPI.delete(target.id, target.revision)
+    if (!alive) return
+    deletedRelays.add(target.id); notifyRelayDeleted(target.id); keySnapshots.delete(target.id)
+    relays.value = relays.value.filter(relay => relay.id !== target.id)
+    selectedId.value = 0; editing.value = false; resetDetails()
+    await reload(); notice.value = '中转站账号已删除'
+  })
+}
 function archiveRelay() { return run(async () => { if (!current.value) return; const relay = current.value; await relayAPI.archive(relay.id, relay.revision); notifyRelayWalletChanged({ ...relay, pinned: false }); selectedId.value = 0; resetDetails(); await reload(); notice.value = '中转站账号已归档' }) }
 watch(() => importForm.platform, () => { importForm.group_ids = [] })
 watch(selectedId, () => { if (selectedId.value) void loadKeys() })
@@ -284,6 +316,6 @@ onMounted(async () => {
   if (route.query.tab === 'pricing' && Number(route.query.account) > 0) { await router.replace(accountSettingsLink(Number(route.query.account))); return }
   await reload(); if (selectedId.value && !keysLoaded.value) void loadKeys(); void loadLocalAccounts()
 })
-const timer = setInterval(() => { if (!busy.value && !editing.value && !unbindTarget.value && !document.hidden) { void reload(); if (!importKey.value && !revealed.value) void loadKeys() } }, 60000)
+const timer = setInterval(() => { if (!busy.value && !editing.value && !unbindTarget.value && !deleteTarget.value && !document.hidden) { void reload(); if (!importKey.value && !revealed.value) void loadKeys() } }, 60000)
 onBeforeUnmount(() => { alive = false; controller.abort(); keyController?.abort(); clearInterval(timer); cancelImport(); clearSecret(); window.removeEventListener('relay-wallet-order-changed', walletOrderChanged) })
 </script>

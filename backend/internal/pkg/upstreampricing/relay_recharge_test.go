@@ -6,9 +6,9 @@ func TestRelayRechargePageURL(t *testing.T) {
 	for _, tc := range []struct {
 		name, provider, base, custom, want string
 	}{
-		{"newapi", "newapi", "https://example.com", "", "https://example.com/console/topup"},
+		{"newapi", "newapi", "https://example.com", "", "https://example.com/wallet"},
 		{"sub2api", "sub2api", "https://example.com/", "", "https://example.com/purchase"},
-		{"base_path", "newapi", "https://example.com/panel/", "", "https://example.com/panel/console/topup"},
+		{"base_path", "newapi", "https://example.com/panel/", "", "https://example.com/panel/wallet"},
 		{"sub2api_base_path", "sub2api", "https://example.com/panel", "", "https://example.com/panel/purchase"},
 		{"custom", "newapi", "https://example.com", "https://pay.example.com/recharge?plan=1", "https://pay.example.com/recharge?plan=1"},
 		{"blank_custom", "sub2api", "https://example.com", " \t ", "https://example.com/purchase"},

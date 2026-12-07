@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { reactive } from 'vue'
 import RelayWalletBar from './RelayWalletBar.vue'
 import { rechargeURL, walletHint, walletLabel, walletLow, type RelayAccount } from './api'
-import { notifyRelayWalletChanged } from './walletEvents'
+import { notifyRelayDeleted, notifyRelayWalletChanged } from './walletEvents'
 
 const api = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }))
 vi.mock('@/api/client', () => ({ apiClient: api }))
@@ -18,6 +18,20 @@ const fixture = (id: number, overrides: Partial<RelayAccount> = {}): RelayAccoun
 beforeEach(() => { vi.useFakeTimers(); api.get.mockReset(); api.post.mockReset() })
 afterEach(() => vi.useRealTimers())
 describe('relay wallet snapshots', () => {
+  it('removes deleted wallets immediately and ignores older in-flight results', async () => {
+    api.get.mockResolvedValueOnce({ data: [fixture(1), fixture(2)] })
+    const wrapper = mount(RelayWalletBar, { global: { stubs: { RouterLink: true } } }); await flushPromises()
+    let resolveLoad!: (value: unknown) => void
+    api.get.mockImplementationOnce(() => new Promise(resolve => { resolveLoad = resolve }))
+    await vi.advanceTimersByTimeAsync(60000)
+    notifyRelayDeleted(1); await flushPromises()
+    expect(wrapper.findAll('a')).toHaveLength(1)
+    resolveLoad({ data: [fixture(1), fixture(2)] }); await flushPromises()
+    notifyRelayWalletChanged(fixture(1, { revision: 2 })); await flushPromises()
+    expect(wrapper.findAll('a')).toHaveLength(1)
+    expect(wrapper.get('a').text()).toContain('站点 2')
+    wrapper.unmount()
+  })
   it('shows exactly two tooltip rows using upstream daily spend with two decimals', () => {
     const hint = walletHint(fixture(1, { wallet_today_spent: '1.236' }))
     expect(hint.split('\n')).toHaveLength(2)
@@ -46,7 +60,7 @@ describe('relay wallet snapshots', () => {
     const wrapper = mount(RelayWalletBar, { global: { stubs: { RouterLink: true } } }); await flushPromises()
     const links = wrapper.findAll('a'); expect(links).toHaveLength(2)
     expect(links[0]!.text()).toContain('站点 3'); expect(links[0]!.attributes('href')).toBe('https://example.org/topup')
-    expect(links[1]!.attributes('href')).toBe('https://example.com/console/topup')
+    expect(links[1]!.attributes('href')).toBe('https://example.com/wallet')
     expect(links[0]!.attributes('target')).toBe('_blank'); expect(links[0]!.attributes('rel')).toContain('noopener')
     expect(links[0]!.classes()).toContain('text-red-600')
     expect(api.get).toHaveBeenCalledTimes(1); expect(api.get.mock.calls[0]![0]).toBe('/admin/relay-accounts')
@@ -96,9 +110,9 @@ describe('relay wallet snapshots', () => {
     expect(rechargeURL(fixture(1, { recharge_url: 'javascript:alert(1)' }))).not.toContain('javascript:')
   })
   it('uses provider recharge pages by default and preserves custom URLs and deployment prefixes', () => {
-    expect(rechargeURL(fixture(1))).toBe('https://example.com/console/topup')
+    expect(rechargeURL(fixture(1))).toBe('https://example.com/wallet')
     expect(rechargeURL(fixture(1, { provider: 'sub2api', base_url: 'https://example.com/panel/' }))).toBe('https://example.com/panel/purchase')
-    expect(rechargeURL(fixture(1, { base_url: 'https://example.com/panel/' }))).toBe('https://example.com/panel/console/topup')
+    expect(rechargeURL(fixture(1, { base_url: 'https://example.com/panel/' }))).toBe('https://example.com/panel/wallet')
     expect(rechargeURL(fixture(1, { recharge_url: 'https://pay.example.com/recharge?plan=1' }))).toBe('https://pay.example.com/recharge?plan=1')
   })
 })

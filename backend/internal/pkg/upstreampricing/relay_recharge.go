@@ -14,7 +14,7 @@ func (v RelayAccount) rechargePageURL() string {
 	if err != nil || base.Host == "" || base.User != nil || (base.Scheme != "https" && base.Scheme != "http") {
 		return ""
 	}
-	route := "console/topup" // Supported by both the legacy and current New API UI.
+	route := "wallet"
 	if v.Provider == "sub2api" {
 		route = "purchase"
 	}

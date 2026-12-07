@@ -29,9 +29,10 @@ export const relayAPI = {
   async unbind(id: number, account: number) { await apiClient.delete(`${path(id)}/bindings/${account}`) },
   async refresh(id: number) { return (await apiClient.post<RelayAccount>(`${path(id)}/refresh-wallet`, undefined, { timeout: 45000 })).data },
   async archive(id: number, revision: number) { await apiClient.post(`${path(id)}/archive`, { revision }) },
+  async delete(id: number, revision: number) { await apiClient.delete(path(id), { data: { revision } }) },
   async reorder(ids: number[]) { await apiClient.post('/admin/relay-accounts/reorder', { ids }) },
 }
-export function defaultRechargePath(provider: RelayAccount['provider']) { return provider === 'sub2api' ? '/purchase' : '/console/topup' }
+export function defaultRechargePath(provider: RelayAccount['provider']) { return provider === 'sub2api' ? '/purchase' : '/wallet' }
 export function rechargeURL(relay: Pick<RelayAccount, 'recharge_url' | 'base_url' | 'provider'>) {
   if (relay.recharge_url.trim()) return sanitizeUrl(relay.recharge_url)
   const base = sanitizeUrl(relay.base_url)
