@@ -1163,7 +1163,7 @@ func (s *GeminiMessagesCompatService) ForwardNative(ctx context.Context, c *gin.
 
 	switch account.Type {
 	case AccountTypeAPIKey:
-		body = normalizeGeminiNativeToolArrayLimits(body)
+		body = normalizeGeminiNativeSchemaLimits(body, action == "countTokens")
 		buildReq = func(ctx context.Context) (*http.Request, string, error) {
 			apiKey := account.GetCredential("api_key")
 			if strings.TrimSpace(apiKey) == "" {
