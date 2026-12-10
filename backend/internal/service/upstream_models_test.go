@@ -91,9 +91,15 @@ func TestSyncImportedRelayModelsSeedsIdentityMapping(t *testing.T) {
 	svc := &AccountTestService{accountRepo: repo, httpUpstream: upstream, cfg: upstreamModelSyncTestConfig()}
 	account := &Account{ID: 92, Platform: PlatformOpenAI, Type: AccountTypeAPIKey,
 		Credentials: map[string]any{"api_key": "synthetic-key", "base_url": "https://provider.example/v1"}}
+	proxy := &Proxy{ID: 7, Protocol: "http", Host: "proxy.example", Port: 7890}
+	account.ProxyID = &proxy.ID
+	require.ErrorIs(t, svc.SyncImportedRelayModels(context.Background(), account), ErrAccountNotFound)
+	require.Empty(t, upstream.requests)
+	repo.account = &Account{ID: account.ID, ProxyID: &proxy.ID, Proxy: proxy}
 	require.NoError(t, svc.SyncImportedRelayModels(context.Background(), account))
 	require.Len(t, upstream.requests, 1)
 	require.Equal(t, "/v1/models", upstream.requests[0].URL.Path)
+	require.Equal(t, proxy.URL(), upstream.lastProxyURL)
 	require.Equal(t, map[string]string{"relay-model": "relay-model"}, repo.mapping)
 	require.Equal(t, account.ID, repo.accountID)
 }

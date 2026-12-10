@@ -41,12 +41,13 @@ func TestRelayImportKeepsMultiplierOnKeyAccount(t *testing.T) {
 		for _, scenario := range []struct {
 			rate, key, profileField, override string
 			concurrency                       int
+			proxyID                           int64
 		}{
-			{"0", "", `,"concurrency":5`, "", 10},
-			{"0.25", "", `,"concurrency":24`, "", 24},
-			{"null", "", "", "", 10},
-			{"-1", "", "", "", 0},
-			{"0.25", "sk-synthetic-call-key", `,"concurrency":24`, `,"concurrency":12`, 12},
+			{"0", "", `,"concurrency":5`, "", 10, 0},
+			{"0.25", "", `,"concurrency":24`, `,"proxy_id":7`, 24, 7},
+			{"null", "", "", `,"proxy_id":null`, 10, 0},
+			{"-1", "", "", "", 0, 0},
+			{"0.25", "sk-synthetic-call-key", `,"concurrency":24`, `,"concurrency":12`, 12, 0},
 		} {
 			rate := scenario.rate
 			t.Run(platform+"/"+rate+"/"+scenario.key, func(t *testing.T) {
@@ -117,6 +118,12 @@ func TestRelayImportKeepsMultiplierOnKeyAccount(t *testing.T) {
 					}
 					require.Equal(t, "apikey", svc.input.Type)
 					require.Equal(t, scenario.concurrency, svc.input.Concurrency)
+					if scenario.proxyID != 0 {
+						require.NotNil(t, svc.input.ProxyID)
+						require.Equal(t, scenario.proxyID, *svc.input.ProxyID)
+					} else {
+						require.Nil(t, svc.input.ProxyID)
+					}
 					require.Equal(t, canonicalPlatform, svc.input.Platform)
 					require.Equal(t, "sk-synthetic-call-key", svc.input.Credentials["api_key"])
 					require.Equal(t, "https://inference.example.com", svc.input.Credentials["base_url"])

@@ -27,7 +27,7 @@ export const relayAPI = {
   async save(id: number, form: RelayForm) { return (await apiClient.request<RelayAccount>({ method: id ? 'PUT' : 'POST', url: id ? path(id) : '/admin/relay-accounts', data: form })).data },
   async keys(id: number, page: number, signal?: AbortSignal, refresh = false) { return (await apiClient.get<RelayKeyPage>(`${path(id)}/keys`, { params: { page, ...(refresh ? { refresh: 1 } : {}) }, signal, timeout: 25000 })).data },
   async reveal(id: number, key: string, signal?: AbortSignal) { return (await apiClient.post<{ key: string }>(`${path(id)}/keys/${encodeURIComponent(key)}/reveal`, undefined, { signal, timeout: 25000 })).data.key },
-  async importKey(id: number, key: string, form: { name: string; platform: string; base_url: string; group_ids: number[]; concurrency?: number; rate_multiplier: number; rate_sync_enabled: boolean; api_key?: string }) {
+  async importKey(id: number, key: string, form: { name: string; platform: string; base_url: string; group_ids: number[]; proxy_id: number | null; concurrency?: number; rate_multiplier: number; rate_sync_enabled: boolean; api_key?: string }) {
     return (await apiClient.post<{ account_id: number; existing: boolean }>(`${path(id)}/keys/${encodeURIComponent(key)}/import`, form, { timeout: 60000 })).data
   },
   async bind(id: number, account: number, remoteKey?: string) { await apiClient.post(`${path(id)}/bindings`, { account_id: account, ...(remoteKey ? { remote_key_id: remoteKey } : {}) }) },

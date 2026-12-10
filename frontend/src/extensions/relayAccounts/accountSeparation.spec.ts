@@ -7,12 +7,17 @@ import AccountUpstreamPricing from './AccountUpstreamPricing.vue'
 import { useLinkedAccountEditor } from './accountEditor'
 import type { RelayAccount } from './api'
 import BaseDialog from '@/components/common/BaseDialog.vue'
+import ProxySelector from '@/components/common/ProxySelector.vue'
 import { relayWalletChangedEvent } from './walletEvents'
 
-const api = vi.hoisted(() => ({ list: vi.fn(), keys: vi.fn(), reveal: vi.fn(), importKey: vi.fn(), bind: vi.fn(), unbind: vi.fn(), delete: vi.fn(), save: vi.fn(), refresh: vi.fn(), reorder: vi.fn(), getById: vi.fn(), getGroups: vi.fn(), localAccounts: vi.fn() }))
+const api = vi.hoisted(() => ({ list: vi.fn(), keys: vi.fn(), reveal: vi.fn(), importKey: vi.fn(), bind: vi.fn(), unbind: vi.fn(), delete: vi.fn(), save: vi.fn(), refresh: vi.fn(), reorder: vi.fn(), getById: vi.fn(), getGroups: vi.fn(), getProxies: vi.fn(), localAccounts: vi.fn() }))
 vi.mock('./api', async importOriginal => ({ ...await importOriginal<typeof import('./api')>(), relayAPI: api }))
 vi.mock('@/api/admin/accounts', async importOriginal => ({ ...await importOriginal<typeof import('@/api/admin/accounts')>(), getById: api.getById, list: api.localAccounts }))
 vi.mock('@/api/admin/groups', async importOriginal => ({ ...await importOriginal<typeof import('@/api/admin/groups')>(), getAll: api.getGroups }))
+vi.mock('@/api/admin/proxies', async importOriginal => ({ ...await importOriginal<typeof import('@/api/admin/proxies')>(), getAllWithCount: api.getProxies }))
+vi.mock('@/components/common/ProxySelector.vue', () => ({
+  default: defineComponent({ name: 'ProxySelector', props: ['modelValue', 'proxies', 'disabled'], emits: ['update:modelValue'], template: '<div />' }),
+}))
 
 const relay: RelayAccount = {
   id: 1, name: '测试站登录', provider: 'newapi', base_url: 'https://relay.example.com', user_id: '42',
@@ -34,6 +39,7 @@ beforeEach(() => {
   api.bind.mockResolvedValue(undefined); api.unbind.mockResolvedValue(undefined)
   api.delete.mockResolvedValue(undefined)
   api.getGroups.mockResolvedValue([])
+  api.getProxies.mockResolvedValue([])
   api.localAccounts.mockResolvedValue({ items: [{ id: 9, name: '已保存完整 Key', platform: 'openai' }], pages: 1 })
 })
 afterEach(() => vi.useRealTimers())
@@ -304,6 +310,28 @@ describe('station logins and per-Key account settings', () => {
     await vi.advanceTimersByTimeAsync(60000); await flushPromises()
     expect(wrapper.getComponent(BaseDialog).props('show')).toBe(false)
     expect(wrapper.text()).not.toContain('sk-synthetic-dialog-test')
+    wrapper.unmount()
+  })
+
+  it.each([false, true])('uses the newest usable proxy unless explicitly cleared (clear=%s)', async clear => {
+    api.getProxies.mockRejectedValueOnce(new Error('代理读取失败')).mockResolvedValueOnce([
+      { id: 4, status: 'active', created_at: '2026-01-01T00:00:00Z' },
+      { id: 5, status: 'active', created_at: '2026-02-01T00:00:00Z' },
+      { id: 6, status: 'active', created_at: '2026-03-01T00:00:00Z', quality_status: 'failed' },
+    ])
+    const router = await routerAt('/admin/relay-accounts')
+    const wrapper = mount(RelayAccountsView, { global: { plugins: [router], stubs: { AppLayout: { template: '<div><slot /></div>' } } } })
+    await flushPromises()
+    await button(wrapper, '添加为账号').trigger('click'); await flushPromises()
+    expect(button(wrapper, '导入并绑定').attributes('disabled')).toBeDefined()
+    await wrapper.get('form').trigger('submit')
+    expect(api.importKey).not.toHaveBeenCalled()
+    await button(wrapper, '重试').trigger('click'); await flushPromises()
+    const proxy = wrapper.getComponent(ProxySelector)
+    expect(proxy.props('modelValue')).toBe(5)
+    if (clear) proxy.vm.$emit('update:modelValue', null)
+    await wrapper.get('form').trigger('submit'); await flushPromises()
+    expect(api.importKey).toHaveBeenCalledWith(1, '13', expect.objectContaining({ proxy_id: clear ? null : 5 }))
     wrapper.unmount()
   })
 

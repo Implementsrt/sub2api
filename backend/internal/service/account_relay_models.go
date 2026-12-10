@@ -12,6 +12,19 @@ type relayModelMappingInitializer interface {
 // SyncImportedRelayModels seeds the same identity mapping the admin whitelist
 // editor creates. The repository checks that the initial credentials still match.
 func (s *AccountTestService) SyncImportedRelayModels(ctx context.Context, account *Account) error {
+	if account != nil && account.ProxyID != nil && account.Proxy == nil {
+		// The create result contains the ID; model requests need the loaded proxy.
+		stored, err := s.accountRepo.GetByID(ctx, account.ID)
+		if err != nil {
+			return newUpstreamModelSyncInternalError("Failed to load imported account proxy", err)
+		}
+		if stored.Proxy == nil || stored.Proxy.ID != *account.ProxyID {
+			return newUpstreamModelSyncInternalError("Failed to load imported account proxy", ErrProxyNotFound)
+		}
+		snapshot := *account
+		snapshot.Proxy = stored.Proxy
+		account = &snapshot
+	}
 	catalog, err := s.SyncUpstreamModelCatalog(ctx, account)
 	if err != nil {
 		return err

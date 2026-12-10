@@ -257,6 +257,7 @@ func (h *AccountHandler) ImportRelayKey(pricing *UpstreamPricingHandler) gin.Han
 			Platform        string   `json:"platform"`
 			BaseURL         string   `json:"base_url"`
 			GroupIDs        []int64  `json:"group_ids"`
+			ProxyID         *int64   `json:"proxy_id"`
 			Concurrency     int      `json:"concurrency"`
 			RateMultiplier  *float64 `json:"rate_multiplier"`
 			RateSyncEnabled *bool    `json:"rate_sync_enabled"`
@@ -324,6 +325,7 @@ func (h *AccountHandler) ImportRelayKey(pricing *UpstreamPricingHandler) gin.Han
 		account, err := h.adminService.CreateAccount(c.Request.Context(), &service.CreateAccountInput{
 			Name: strings.TrimSpace(body.Name), Platform: body.Platform, Type: "apikey",
 			Credentials: map[string]any{"api_key": key, "base_url": connection.BaseURL}, Concurrency: concurrency,
+			ProxyID:  body.ProxyID,
 			Priority: 50, RateMultiplier: body.RateMultiplier, GroupIDs: body.GroupIDs, SkipDefaultGroupBind: len(body.GroupIDs) == 0,
 			ProbeEnabled: &rateSync, RateSyncEnabled: &rateSync,
 		})
