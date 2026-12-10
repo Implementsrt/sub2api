@@ -39,6 +39,36 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers())
 
 describe('station logins and per-Key account settings', () => {
+  it('saves adjacent moves for all stations and keeps selection on a failed save', async () => {
+    const hidden = { ...relay, id: 2, name: '隐藏站点', pinned: false, sort_order: 1, bindings: [] }
+    const last = { ...relay, id: 3, name: '末尾站点', sort_order: 2, bindings: [] }
+    const initial = [relay, hidden, last]
+    api.list.mockResolvedValue(initial)
+    api.reorder.mockImplementationOnce(async () => {
+      api.list.mockResolvedValue([{ ...hidden, sort_order: 0 }, { ...relay, sort_order: 1 }, last])
+    }).mockRejectedValueOnce(new Error('顺序保存失败'))
+    const router = await routerAt('/admin/relay-accounts?relay=1')
+    const wrapper = mount(RelayAccountsView, { global: { plugins: [router], stubs: { AppLayout: { template: '<div><slot /></div>' } } } })
+    await flushPromises()
+    const stationOrder = () => wrapper.findAll('aside button[aria-current]').map(b => b.get('.truncate').text())
+    expect(wrapper.get('[aria-label="上移 测试站登录"]').attributes('disabled')).toBeDefined()
+    expect(wrapper.get('[aria-label="下移 末尾站点"]').attributes('disabled')).toBeDefined()
+
+    await wrapper.get('[aria-label="上移 隐藏站点"]').trigger('click')
+    await flushPromises()
+    expect(api.reorder).toHaveBeenNthCalledWith(1, [2, 1, 3])
+    expect(stationOrder()).toEqual(['隐藏站点', '测试站登录', '末尾站点'])
+    expect(wrapper.get('aside button[aria-current="true"]').text()).toContain('测试站登录')
+
+    await wrapper.get('[aria-label="下移 隐藏站点"]').trigger('click')
+    await flushPromises()
+    expect(api.reorder).toHaveBeenNthCalledWith(2, [1, 2, 3])
+    expect(stationOrder()).toEqual(['隐藏站点', '测试站登录', '末尾站点'])
+    expect(wrapper.get('[role="alert"]').text()).toBe('顺序保存失败')
+    expect(api.save).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
   it('shows saved wallet failures and the result of a manual refresh in place', async () => {
     const attempt = '2026-12-07T11:49:04Z'
     const message = '/api/user/self · HTTP 401 · 上游身份验证失败'
