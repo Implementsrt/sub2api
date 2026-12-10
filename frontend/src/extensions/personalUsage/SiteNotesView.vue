@@ -2,14 +2,14 @@
 import {computed,ref} from 'vue'
 import AppLayout from '@/components/layout/AppLayout.vue'
 
-const price=ref('0.1'),hitRate=ref('85'),cachePricePercent=ref('10')
+const price=ref('0.1'),hitRate=ref('85'),baselineHitRate=ref('99'),cachePricePercent=ref('10')
 const calculation=computed(()=>{
-  if([price.value,hitRate.value,cachePricePercent.value].some(value=>String(value).trim()===''))return null
-  const p=Number(price.value),hit=Number(hitRate.value),cache=Number(cachePricePercent.value)
-  if(![p,hit,cache].every(Number.isFinite)||p<0||hit<0||hit>100||cache<0||cache>100)return null
+  if([price.value,hitRate.value,baselineHitRate.value,cachePricePercent.value].some(value=>String(value).trim()===''))return null
+  const p=Number(price.value),hit=Number(hitRate.value),baseline=Number(baselineHitRate.value),cache=Number(cachePricePercent.value)
+  if(![p,hit,baseline,cache].every(Number.isFinite)||p<0||hit<0||hit>100||baseline<0||baseline>100||cache<0||cache>100)return null
   const currentWeight=(100-hit+hit*cache/100)/100
-  const baselineWeight=(1+99*cache/100)/100
-  const factor=p===0?1:currentWeight/baselineWeight
+  const baselineWeight=((100-baseline)+baseline*cache/100)/100
+  const factor=p===0||hit===baseline?1:currentWeight/baselineWeight
   const equivalent=p*factor
   if(!Number.isFinite(equivalent))return null
   return {equivalent,factor,change:(factor-1)*100,currentWeight,baselineWeight}
@@ -61,9 +61,9 @@ const sites = [
     <section class="card space-y-5 p-6" aria-labelledby="cache-calculator-title" data-testid="cache-cost-calculator">
       <div>
         <h3 id="cache-calculator-title" class="text-lg font-semibold text-gray-900 dark:text-white">缓存命中率费用计算器</h3>
-        <p class="mt-2 text-sm text-gray-500 dark:text-dark-400">把当前定价换算为 99% 缓存命中率下的等效定价，比较缓存命中差异带来的输入费用。</p>
+        <p class="mt-2 text-sm text-gray-500 dark:text-dark-400">把当前定价换算为基准缓存命中率下的等效定价，比较缓存命中差异带来的输入费用。</p>
       </div>
-      <div class="grid grid-cols-3 gap-5">
+      <div class="grid grid-cols-1 gap-5 sm:grid-cols-2 xl:grid-cols-4">
         <label class="block">
           <span class="field-label">当前定价</span>
           <input v-model="price" type="number" min="0" step="any" class="input w-full" aria-label="当前定价" aria-describedby="cache-price-help">
@@ -75,6 +75,11 @@ const sites = [
           <span class="mt-2 block text-xs text-gray-500">缓存读取 Token 占总输入 Token 的比例。</span>
         </label>
         <label class="block">
+          <span class="field-label">对比基准命中率（%）</span>
+          <input v-model="baselineHitRate" type="number" min="0" max="100" step="any" class="input w-full" aria-label="对比基准命中率（%）" aria-describedby="baseline-hit-rate-help">
+          <span id="baseline-hit-rate-help" class="mt-2 block text-xs text-gray-500">作为价格对比目标，默认 99%。</span>
+        </label>
+        <label class="block">
           <span class="field-label">缓存读取价格占普通输入价格（%）</span>
           <input v-model="cachePricePercent" type="number" min="0" max="100" step="any" class="input w-full" aria-label="缓存读取价格占普通输入价格（%）" aria-describedby="cache-ratio-help">
           <span id="cache-ratio-help" class="mt-2 block text-xs text-gray-500">默认按普通输入的 10% 计算，可按模型实际价差修改。</span>
@@ -82,20 +87,20 @@ const sites = [
       </div>
       <div v-if="calculation" class="grid grid-cols-2 gap-5" aria-live="polite" aria-atomic="true">
         <div class="rounded-xl bg-primary-50 p-5 dark:bg-primary-900/20">
-          <p class="text-sm text-primary-700 dark:text-primary-300">相当于 99% 命中率的定价</p>
+          <p class="text-sm text-primary-700 dark:text-primary-300">相当于 {{baselineHitRate}}% 命中率的定价</p>
           <p class="mt-2 text-3xl font-semibold tabular-nums text-primary-800 dark:text-primary-200" data-testid="cache-equivalent-price">{{format(calculation.equivalent)}}</p>
           <p class="mt-2 text-xs text-gray-500 dark:text-dark-400">当前定价 {{price}}、缓存命中率 {{hitRate}}%</p>
         </div>
         <div class="rounded-xl bg-gray-50 p-5 dark:bg-dark-800">
-          <p class="text-sm text-gray-600 dark:text-dark-300">相比同价、99% 缓存命中率</p>
+          <p class="text-sm text-gray-600 dark:text-dark-300">相比同价、{{baselineHitRate}}% 缓存命中率</p>
           <p class="mt-2 text-2xl font-semibold tabular-nums" :class="calculation.change>0?'text-amber-700 dark:text-amber-400':'text-primary-700 dark:text-primary-300'" data-testid="cache-cost-difference">{{difference}}</p>
           <p class="mt-2 text-sm text-gray-500 dark:text-dark-400">输入费用为 {{format(calculation.factor)}} 倍</p>
         </div>
       </div>
-      <p v-else role="alert" class="text-sm text-amber-700 dark:text-amber-400">请填写有效数值：定价不小于 0，命中率和缓存价格比例为 0～100%。</p>
+      <p v-else role="alert" class="text-sm text-amber-700 dark:text-amber-400">请填写有效数值：定价不小于 0，两个命中率和缓存价格比例均为 0～100%。基准输入费用为 0 时，请调整缓存价格比例或基准命中率。</p>
       <details class="text-xs leading-6 text-gray-500 dark:text-dark-400">
         <summary class="cursor-pointer">计算方式与范围</summary>
-        <p class="mt-2">等效定价 = 当前定价 × [(1 − 当前命中率) + 当前命中率 × 缓存价格比例] ÷ [1% + 99% × 缓存价格比例]。</p>
+        <p class="mt-2">等效定价 = 当前定价 × [(100% − 当前命中率) + 当前命中率 × 缓存价格比例] ÷ [(100% − 基准命中率) + 基准命中率 × 缓存价格比例]。</p>
         <p>比较相同总输入 Token 量，并假设定价按相同比例作用于普通输入和缓存读取；输出费用、缓存写入费用、工具费用不计入。因此结果表示输入费用的等效价格，不代表整次调用的总费用或响应质量。</p>
       </details>
     </section>
