@@ -3399,6 +3399,7 @@
         :groups="selectableGroups"
         :platform="account?.platform"
         :mixed-scheduling="mixedScheduling"
+        preserve-hidden-selections
         data-tour="account-form-groups"
       />
 
@@ -3603,9 +3604,11 @@ watch([() => props.show, () => props.account?.id], () => { forkPricingTab.value 
 const appStore = useAppStore()
 const browserTimeZone = getBrowserTimeZone()
 
+const accountGroupIDs = (account: Account) => account.group_ids ?? account.groups?.map(group => group.id) ?? []
+
 const selectableGroups = computed(() => {
   const groups = new Map<number, Group>(props.groups.map(group => [group.id, group]))
-  const assignedIds = new Set(props.account?.group_ids ?? [])
+  const assignedIds = new Set(props.account ? accountGroupIDs(props.account) : [])
   for (const group of props.account?.groups ?? []) {
     if (assignedIds.has(group.id) && !groups.has(group.id)) {
       groups.set(group.id, group)
@@ -4744,7 +4747,7 @@ const syncFormFromAccount = (newAccount: Account | null) => {
   form.status = (newAccount.status === 'active' || newAccount.status === 'inactive' || newAccount.status === 'error')
     ? newAccount.status
     : 'active'
-  form.group_ids = newAccount.group_ids || []
+  form.group_ids = [...accountGroupIDs(newAccount)]
   form.expires_at = newAccount.expires_at ?? null
 
   // Load intercept warmup requests setting (applies to all account types)
@@ -5826,6 +5829,10 @@ const handleSubmit = async () => {
   }
 
   const updatePayload: Record<string, unknown> = { ...form }
+  const originalGroupIDs = accountGroupIDs(props.account)
+  if (form.group_ids.length === originalGroupIDs.length && originalGroupIDs.every(id => form.group_ids.includes(id))) {
+    delete updatePayload.group_ids
+  }
   try {
     // 后端期望 proxy_id: 0 表示清除代理，而不是 null
     if (updatePayload.proxy_id === null) {

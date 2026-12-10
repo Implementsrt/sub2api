@@ -73,6 +73,7 @@ interface Props {
   platform?: GroupPlatform // Optional platform filter
   mixedScheduling?: boolean // For antigravity accounts: allow anthropic/gemini groups
   searchable?: boolean | 'auto'
+  preserveHiddenSelections?: boolean
 }
 
 const props = withDefaults(defineProps<Props>(), {
@@ -117,7 +118,7 @@ const filteredGroups = computed(() => {
 watch(
   () => [authStore.isSimpleMode, props.groups, props.modelValue] as const,
   () => {
-    if (!authStore.isSimpleMode || props.groups.length === 0) return
+    if (props.preserveHiddenSelections || !authStore.isSimpleMode || props.groups.length === 0) return
     const visibleIDs = new Set(props.groups.filter((group) => group.platform !== 'composite').map((group) => group.id))
     const cleaned = props.modelValue.filter((id) => visibleIDs.has(id))
     if (cleaned.length !== props.modelValue.length) emit('update:modelValue', cleaned)

@@ -98,11 +98,12 @@
                   <label class="text-sm">账号名称<input v-model.trim="importForm.name" class="input mt-1" required maxlength="120" /></label>
                   <label class="text-sm">调用平台<select v-model="importForm.platform" class="input mt-1"><option value="openai">OpenAI</option><option value="anthropic">Claude</option><option value="gemini">Gemini</option></select></label>
                   <label class="text-sm">API Base URL<input v-model.trim="importForm.base_url" class="input mt-1" type="url" required /></label>
-                  <label class="text-sm">并发数<input v-model.number="importForm.concurrency" class="input mt-1" type="number" min="1" max="1000" /></label>
+                  <label class="text-sm">并发数<input v-model.number="importForm.concurrency" class="input mt-1" type="number" min="1" max="2147483647" placeholder="自动（默认 10）" /></label>
                   <label class="text-sm">账号统计倍率<input v-model.number="importForm.rate_multiplier" class="input mt-1" type="number" min="0" step="any" required /></label>
                   <label class="flex items-center gap-2 text-sm"><input v-model="importForm.rate_sync_enabled" type="checkbox" />定时同步此 Key 的倍率</label>
                   <label class="text-sm sm:col-span-2">加入本地分组<select v-model="importForm.group_ids" class="input mt-1 min-h-24" multiple><option v-for="group in localGroups.filter(g => g.platform === importForm.platform)" :key="group.id" :value="group.id">{{ group.name }}</option></select></label>
                 </fieldset>
+                <p class="text-xs text-gray-500">并发留空时取 10 或上游明确提供的更高值，也可手动填低一些。导入成功后会在后台尝试同步一次模型。</p>
                 <p class="text-xs text-gray-500">默认开启倍率定时同步，按此 Key 的实际分组更新账号统计倍率，失败保留上次值；上方倍率用于首次同步前。同步间隔沿用账号页的全局设置，与钱包的 5 分钟周期分别运行。重复导入保留已有账号配置。</p>
                 <div class="flex gap-2"><button class="btn btn-primary" :disabled="busy">导入并绑定</button><button type="button" class="btn btn-secondary" :disabled="busy" @click="cancelImport">取消</button></div>
               </form>
@@ -180,7 +181,7 @@ const keysLoading = ref(false)
 const keysLoaded = ref(false)
 const keysError = ref('')
 const importKey = ref<RelayKey | null>(null)
-const importForm = reactive({ name: '', platform: 'openai', base_url: '', concurrency: 3, rate_multiplier: 1, rate_sync_enabled: true, api_key: '', group_ids: [] as number[] })
+const importForm = reactive({ name: '', platform: 'openai', base_url: '', concurrency: '' as number | '', rate_multiplier: 1, rate_sync_enabled: true, api_key: '', group_ids: [] as number[] })
 const localGroups = ref<AdminGroup[]>([])
 const localAccounts = ref<AccountListItem[]>([])
 const keySnapshots = new Map<number, RelayKeyPage>()
@@ -307,12 +308,15 @@ function reveal(key: RelayKey) { return run(async () => {
 async function copySecret() { if (!revealed.value) return; try { await navigator.clipboard.writeText(revealed.value.value); secretNotice.value = 'Key 已复制' } catch { secretNotice.value = '复制失败，请手动复制' } }
 async function prepareImport(key: RelayKey) {
   clearSecret(); importKey.value = key
-  Object.assign(importForm, { name: `${current.value?.name} · ${key.name || key.id}`.slice(0, 120), base_url: current.value?.base_url || '', rate_multiplier: 1, rate_sync_enabled: true, api_key: '', group_ids: [] })
+  Object.assign(importForm, { name: `${current.value?.name} · ${key.name || key.id}`.slice(0, 120), base_url: current.value?.base_url || '', concurrency: '', rate_multiplier: 1, rate_sync_enabled: true, api_key: '', group_ids: [] })
   try { localGroups.value = await groupsAPI.getAll() } catch { error.value = '本地分组读取失败，可稍后重试' }
 }
 function doImport() { return run(async () => {
   if (!importKey.value) return
-  const value = await relayAPI.importKey(selectedId.value, importKey.value.id, { ...importForm })
+  const value = await relayAPI.importKey(selectedId.value, importKey.value.id, {
+    ...importForm,
+    concurrency: importForm.concurrency === '' ? undefined : importForm.concurrency
+  })
   if (!alive) return
   cancelImport()
   await reload(); await loadLocalAccounts(); resetRowBindings(true)

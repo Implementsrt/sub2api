@@ -15,8 +15,8 @@ const groups = [
   { id: 2, name: 'Composite', platform: 'composite', status: 'active' }
 ] as any
 
-const mountSelector = (modelValue: number[] = []) => mount(GroupSelector, {
-  props: { modelValue, groups },
+const mountSelector = (modelValue: number[] = [], preserveHiddenSelections = false) => mount(GroupSelector, {
+  props: { modelValue, groups, preserveHiddenSelections },
   global: { stubs: { GroupBadge: { props: ['name'], template: '<span>{{ name }}</span>' }, Icon: true } }
 })
 
@@ -39,5 +39,13 @@ describe('GroupSelector simple-mode binding policy', () => {
     authState.isSimpleMode = true
     const wrapper = mountSelector([1, 2])
     expect(wrapper.emitted('update:modelValue')).toEqual([[[1]]])
+  })
+
+  it('keeps assigned IDs missing from the options when editing an account', async () => {
+    authState.isSimpleMode = true
+    const wrapper = mountSelector([1, 7], true)
+    expect(wrapper.emitted('update:modelValue')).toBeUndefined()
+    await wrapper.get('input[type="checkbox"]').setValue(false)
+    expect(wrapper.emitted('update:modelValue')).toEqual([[[7]]])
   })
 })

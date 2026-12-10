@@ -70,6 +70,34 @@ type upstreamModelMetadataRepoStub struct {
 	casCalls  int
 }
 
+type relayModelMappingRepoStub struct {
+	upstreamModelMetadataRepoStub
+	mapping map[string]string
+}
+
+func (r *relayModelMappingRepoStub) InitializeRelayModelMapping(_ context.Context, _ *Account, mapping map[string]string) error {
+	r.mapping = mapping
+	return nil
+}
+
+func TestSyncImportedRelayModelsSeedsIdentityMapping(t *testing.T) {
+	upstream := &httpUpstreamRecorder{resp: &http.Response{
+		StatusCode: http.StatusOK,
+		Body: io.NopCloser(strings.NewReader(`{"data":[{
+			"id":"relay-model","reasoning":false,"input_modalities":["text"],"context_window":32000
+		}]}`)),
+	}}
+	repo := &relayModelMappingRepoStub{}
+	svc := &AccountTestService{accountRepo: repo, httpUpstream: upstream, cfg: upstreamModelSyncTestConfig()}
+	account := &Account{ID: 92, Platform: PlatformOpenAI, Type: AccountTypeAPIKey,
+		Credentials: map[string]any{"api_key": "synthetic-key", "base_url": "https://provider.example/v1"}}
+	require.NoError(t, svc.SyncImportedRelayModels(context.Background(), account))
+	require.Len(t, upstream.requests, 1)
+	require.Equal(t, "/v1/models", upstream.requests[0].URL.Path)
+	require.Equal(t, map[string]string{"relay-model": "relay-model"}, repo.mapping)
+	require.Equal(t, account.ID, repo.accountID)
+}
+
 func headerValuesEqualFold(header http.Header, name string) []string {
 	for key, values := range header {
 		if strings.EqualFold(key, name) {

@@ -38,7 +38,16 @@ func TestRelayImportKeepsMultiplierOnKeyAccount(t *testing.T) {
 		if platform == "claude" {
 			canonicalPlatform = "anthropic"
 		}
-		for _, scenario := range []struct{ rate, key string }{{"0", ""}, {"0.25", ""}, {"null", ""}, {"-1", ""}, {"0.25", "sk-synthetic-call-key"}} {
+		for _, scenario := range []struct {
+			rate, key, profileField, override string
+			concurrency                       int
+		}{
+			{"0", "", `,"concurrency":5`, "", 10},
+			{"0.25", "", `,"concurrency":24`, "", 24},
+			{"null", "", "", "", 10},
+			{"-1", "", "", "", 0},
+			{"0.25", "sk-synthetic-call-key", `,"concurrency":24`, `,"concurrency":12`, 12},
+		} {
 			rate := scenario.rate
 			t.Run(platform+"/"+rate+"/"+scenario.key, func(t *testing.T) {
 				db, mock, err := sqlmock.New()
@@ -48,6 +57,10 @@ func TestRelayImportKeepsMultiplierOnKeyAccount(t *testing.T) {
 				remote := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 					remoteCalls++
 					require.Equal(t, "Bearer synthetic-panel", r.Header.Get("Authorization"))
+					if r.URL.Path == "/api/user/self" {
+						_, _ = w.Write([]byte(`{"data":{"id":42` + scenario.profileField + `}}`))
+						return
+					}
 					if scenario.key != "" {
 						require.Equal(t, "/api/token/13", r.URL.Path)
 						require.Equal(t, http.MethodGet, r.Method)
@@ -67,7 +80,9 @@ func TestRelayImportKeepsMultiplierOnKeyAccount(t *testing.T) {
 					mock.ExpectBegin()
 					mock.ExpectExec("SELECT pg_advisory_xact_lock").WillReturnResult(sqlmock.NewResult(0, 1))
 					mock.ExpectQuery("SELECT b.account_id").WillReturnRows(sqlmock.NewRows([]string{"account_id"}))
-					mock.ExpectQuery("SELECT id,name,provider").WithArgs(int64(1)).WillReturnRows(sqlmock.NewRows([]string{"id", "name", "provider", "base_url", "user_id", "credential", "recharge_url", "pinned", "sort_order", "low_balance", "revision", "wallet_balance", "wallet_checked_at", "wallet_attempt_at", "wallet_error", "next_wallet_at", "wallet_force"}).AddRow(1, "login", "newapi", remote.URL, "42", "synthetic-panel", "", true, 0, "5", 1, nil, nil, nil, "", time.Now(), false))
+					for i := 0; i < 2; i++ {
+						mock.ExpectQuery("SELECT id,name,provider").WithArgs(int64(1)).WillReturnRows(sqlmock.NewRows([]string{"id", "name", "provider", "base_url", "user_id", "credential", "recharge_url", "pinned", "sort_order", "low_balance", "revision", "wallet_balance", "wallet_checked_at", "wallet_attempt_at", "wallet_error", "next_wallet_at", "wallet_force"}).AddRow(1, "login", "newapi", remote.URL, "42", "synthetic-panel", "", true, 0, "5", 1, nil, nil, nil, "", time.Now(), false))
+					}
 					mock.ExpectBegin()
 					mock.ExpectQuery("SELECT provider FROM fork_relay_accounts").WithArgs(int64(1)).WillReturnRows(sqlmock.NewRows([]string{"provider"}).AddRow("newapi"))
 					mock.ExpectExec("SELECT pg_advisory_xact_lock").WithArgs(int64(-9)).WillReturnResult(sqlmock.NewResult(0, 1))
@@ -78,7 +93,7 @@ func TestRelayImportKeepsMultiplierOnKeyAccount(t *testing.T) {
 					mock.ExpectCommit()
 					mock.ExpectCommit()
 				}
-				body := `{"name":"Key C","platform":"` + platform + `","base_url":"https://inference.example.com","concurrency":3,"group_ids":[],"rate_multiplier":` + rate + `,"api_key":"` + scenario.key + `"}`
+				body := `{"name":"Key C","platform":"` + platform + `","base_url":"https://inference.example.com","group_ids":[],"rate_multiplier":` + rate + `,"api_key":"` + scenario.key + `"` + scenario.override + `}`
 				w := httptest.NewRecorder()
 				c, _ := gin.CreateTestContext(w)
 				c.Params = gin.Params{{Key: "relayId", Value: "1"}, {Key: "keyId", Value: "13"}}
@@ -101,6 +116,7 @@ func TestRelayImportKeepsMultiplierOnKeyAccount(t *testing.T) {
 						require.Equal(t, expected, *svc.input.RateMultiplier)
 					}
 					require.Equal(t, "apikey", svc.input.Type)
+					require.Equal(t, scenario.concurrency, svc.input.Concurrency)
 					require.Equal(t, canonicalPlatform, svc.input.Platform)
 					require.Equal(t, "sk-synthetic-call-key", svc.input.Credentials["api_key"])
 					require.Equal(t, "https://inference.example.com", svc.input.Credentials["base_url"])
@@ -110,7 +126,7 @@ func TestRelayImportKeepsMultiplierOnKeyAccount(t *testing.T) {
 					require.NotNil(t, svc.input.RateSyncEnabled)
 					require.True(t, *svc.input.RateSyncEnabled)
 					require.NotContains(t, w.Body.String(), "synthetic-")
-					require.Equal(t, 1, remoteCalls)
+					require.Equal(t, 2, remoteCalls)
 				}
 				require.NoError(t, mock.ExpectationsWereMet())
 			})
