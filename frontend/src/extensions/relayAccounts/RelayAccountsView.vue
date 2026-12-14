@@ -10,22 +10,40 @@
       <router-link v-if="noticeAccount" class="inline-block text-sm text-primary-600 underline" :to="accountSettingsLink(noticeAccount)">查看账号设置 / 倍率</router-link>
       <div class="grid gap-5 xl:grid-cols-[18rem,minmax(0,1fr)]">
         <aside class="space-y-2" aria-label="中转站账号列表">
-          <div v-for="relay in relays" :key="relay.id" class="relative">
+          <div v-for="(relay, index) in relays" :key="relay.id" class="relative">
             <button type="button" class="w-full rounded-xl border p-4 text-left transition-colors" :class="selectedId === relay.id ? 'border-primary-500 bg-primary-50 dark:bg-primary-900/20' : 'border-gray-200 bg-white dark:border-dark-600 dark:bg-dark-800'" :aria-current="selectedId === relay.id" :disabled="busy" @click="selectRelay(relay)">
               <span class="flex items-start justify-between gap-2"><span class="min-w-0 truncate font-medium">{{ relay.name }}</span><span class="shrink-0 text-right text-[10px] leading-4 text-gray-400" title="余额最后更新时间"><span class="block">最后更新</span><time :datetime="relay.wallet_checked_at || undefined">{{ date(relay.wallet_checked_at) }}</time></span></span>
               <span class="mt-1 block truncate text-xs text-gray-500">{{ relay.base_url }}</span>
               <WalletAmount class="mt-3" :balance="relay.wallet_balance" :currency="walletCurrency(relay.provider)" :low="walletLow(relay)" :error="!!relay.wallet_error" />
-              <span class="mt-2 block pr-16 text-xs text-gray-500">{{ relay.bindings.length }} 个关联 Key 账号</span>
-              <span v-if="relay.wallet_error" class="mt-1 block pr-16 text-xs text-amber-600">余额同步异常</span>
+              <span class="mt-2 block pr-32 text-xs text-gray-500">{{ relay.bindings.length }} 个关联 Key 账号</span>
+              <span v-if="relay.wallet_error" class="mt-1 block pr-32 text-xs text-amber-600">余额同步异常</span>
             </button>
-            <button
-              type="button"
-              class="absolute bottom-3 right-3 rounded-md border border-gray-300 bg-white px-2.5 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary-500 disabled:opacity-50 dark:border-dark-500 dark:bg-dark-800 dark:text-gray-200 dark:hover:bg-dark-700"
-              :aria-label="`${relay.pinned ? '隐藏' : '显示'}顶部余额：${relay.name}`"
-              :title="relay.pinned ? '从顶部隐藏余额' : '在顶部显示余额'"
-              :disabled="busy"
-              @click="savePinned(relay, !relay.pinned)"
-            >{{ relay.pinned ? '隐藏' : '显示' }}</button>
+            <div class="absolute bottom-3 right-3 flex items-center gap-1">
+              <button
+                type="button"
+                class="btn btn-secondary h-8 w-8 !p-0"
+                :aria-label="`上移 ${relay.name}`"
+                title="上移"
+                :disabled="reorderDisabled || index === 0"
+                @click="moveRelay(index, -1)"
+              ><Icon name="chevronUp" size="sm" aria-hidden="true" /></button>
+              <button
+                type="button"
+                class="btn btn-secondary h-8 w-8 !p-0"
+                :aria-label="`下移 ${relay.name}`"
+                title="下移"
+                :disabled="reorderDisabled || index === relays.length - 1"
+                @click="moveRelay(index, 1)"
+              ><Icon name="chevronDown" size="sm" aria-hidden="true" /></button>
+              <button
+                type="button"
+                class="btn btn-secondary h-8 !px-2.5 !py-0 text-xs"
+                :aria-label="`${relay.pinned ? '隐藏' : '显示'}顶部余额：${relay.name}`"
+                :title="relay.pinned ? '从顶部隐藏余额' : '在顶部显示余额'"
+                :disabled="busy"
+                @click="savePinned(relay, !relay.pinned)"
+              >{{ relay.pinned ? '隐藏' : '显示' }}</button>
+            </div>
           </div>
           <p v-if="!relays.length && !loading" class="p-4 text-sm text-gray-500">暂无中转站账号，请先添加。</p>
         </aside>
@@ -98,13 +116,23 @@
                   <label class="text-sm">账号名称<input v-model.trim="importForm.name" class="input mt-1" required maxlength="120" /></label>
                   <label class="text-sm">调用平台<select v-model="importForm.platform" class="input mt-1"><option value="openai">OpenAI</option><option value="anthropic">Claude</option><option value="gemini">Gemini</option></select></label>
                   <label class="text-sm">API Base URL<input v-model.trim="importForm.base_url" class="input mt-1" type="url" required /></label>
-                  <label class="text-sm">并发数<input v-model.number="importForm.concurrency" class="input mt-1" type="number" min="1" max="1000" /></label>
+                  <label class="text-sm">并发数<input v-model.number="importForm.concurrency" class="input mt-1" type="number" min="1" max="2147483647" placeholder="自动（默认 10）" /></label>
                   <label class="text-sm">账号统计倍率<input v-model.number="importForm.rate_multiplier" class="input mt-1" type="number" min="0" step="any" required /></label>
                   <label class="flex items-center gap-2 text-sm"><input v-model="importForm.rate_sync_enabled" type="checkbox" />定时同步此 Key 的倍率</label>
-                  <label class="text-sm sm:col-span-2">加入本地分组<select v-model="importForm.group_ids" class="input mt-1 min-h-24" multiple><option v-for="group in localGroups.filter(g => g.platform === importForm.platform)" :key="group.id" :value="group.id">{{ group.name }}</option></select></label>
+                  <div class="space-y-1 text-sm sm:col-span-2">
+                    <p>代理</p>
+                    <ProxySelector v-if="importProxyState === 'ready'" v-model="importForm.proxy_id" :proxies="importProxies" :disabled="busy" />
+                    <p v-else-if="importProxyState === 'loading'" role="status" class="text-gray-500">正在读取代理…</p>
+                    <div v-else class="flex items-center gap-2">
+                      <p role="alert" class="text-red-600">代理列表读取失败</p>
+                      <button type="button" class="text-primary-600 underline" @click="loadImportProxies">重试</button>
+                    </div>
+                  </div>
+                  <label class="text-sm sm:col-span-2">加入本地分组<select v-model="importForm.group_ids" class="input mt-1 min-h-24" multiple><option v-for="group in localGroups.filter(g => g.platform === importForm.platform)" :key="group.id" :value="group.id">{{ group.name }}</option></select><span class="mt-1 block text-xs text-gray-500">留空会创建未分组的账号。请在这里选择要加入的本地分组。</span></label>
                 </fieldset>
+                <p class="text-xs text-gray-500">并发留空时取 10 或上游明确提供的更高值，也可手动填低一些。导入成功后会在后台尝试同步一次模型。</p>
                 <p class="text-xs text-gray-500">默认开启倍率定时同步，按此 Key 的实际分组更新账号统计倍率，失败保留上次值；上方倍率用于首次同步前。同步间隔沿用账号页的全局设置，与钱包的 5 分钟周期分别运行。重复导入保留已有账号配置。</p>
-                <div class="flex gap-2"><button class="btn btn-primary" :disabled="busy">导入并绑定</button><button type="button" class="btn btn-secondary" :disabled="busy" @click="cancelImport">取消</button></div>
+                <div class="flex gap-2"><button class="btn btn-primary" :disabled="busy || importProxyState !== 'ready'">导入并绑定</button><button type="button" class="btn btn-secondary" :disabled="busy" @click="cancelImport">取消</button></div>
               </form>
             </div>
             <div v-if="tab === 'sync'" class="card space-y-3 p-5 text-sm">
@@ -140,13 +168,17 @@ import { useRoute, useRouter } from 'vue-router'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import PlatformIcon from '@/components/common/PlatformIcon.vue'
+import ProxySelector from '@/components/common/ProxySelector.vue'
+import Icon from '@/components/icons/Icon.vue'
+import { latestUsableProxy } from '@/extensions/personalUsage/accountDefaults'
 import { platformBadgeLightClass, platformLabel } from '@/utils/platformColors'
 import WalletAmount from './WalletAmount.vue'
 import { notifyRelayDeleted, notifyRelayWalletChanged } from './walletEvents'
 import { accountSettingsLink } from './accountEditor'
 import * as accountsAPI from '@/api/admin/accounts'
 import * as groupsAPI from '@/api/admin/groups'
-import type { AccountListItem, AdminGroup } from '@/types'
+import * as proxiesAPI from '@/api/admin/proxies'
+import type { AccountListItem, AdminGroup, Proxy } from '@/types'
 import { relayAPI, rechargeURL, defaultRechargePath, aiComingGateway, walletCurrency, walletLow, type RelayAccount, type RelayForm, type RelayKey, type RelayKeyPage } from './api'
 
 const route = useRoute()
@@ -168,6 +200,7 @@ const walletStatus = computed(() => {
   return current.value?.wallet_checked_at ? '余额同步成功' : '等待首次余额同步'
 })
 const loading = ref(false)
+const reorderDisabled = computed(() => busy.value || loading.value || (editing.value && !!selectedId.value))
 const error = ref('')
 const notice = ref('')
 const noticeAccount = ref(0)
@@ -180,7 +213,9 @@ const keysLoading = ref(false)
 const keysLoaded = ref(false)
 const keysError = ref('')
 const importKey = ref<RelayKey | null>(null)
-const importForm = reactive({ name: '', platform: 'openai', base_url: '', concurrency: 3, rate_multiplier: 1, rate_sync_enabled: true, api_key: '', group_ids: [] as number[] })
+const importForm = reactive({ name: '', platform: 'openai', base_url: '', concurrency: '' as number | '', rate_multiplier: 1, rate_sync_enabled: true, api_key: '', group_ids: [] as number[], proxy_id: null as number | null })
+const importProxies = ref<Proxy[]>([])
+const importProxyState = ref<'loading' | 'ready' | 'error'>('loading')
 const localGroups = ref<AdminGroup[]>([])
 const localAccounts = ref<AccountListItem[]>([])
 const keySnapshots = new Map<number, RelayKeyPage>()
@@ -206,11 +241,12 @@ let secretGeneration = 0
 let alive = true
 let listGeneration = 0
 let keyGeneration = 0
+let importGeneration = 0
 let keyController: AbortController | undefined
 const controller = new AbortController()
 const date = (value: string | null | undefined) => value ? new Date(value).toLocaleString() : '尚无'
 function clearSecret() { secretGeneration++; revealed.value = null; secretNotice.value = ''; if (secretTimer) clearTimeout(secretTimer) }
-function cancelImport() { importForm.api_key = ''; importKey.value = null }
+function cancelImport() { importGeneration++; importForm.api_key = ''; importKey.value = null }
 function resetDetails() { keyGeneration++; keyController?.abort(); keysLoading.value = false; keysLoaded.value = false; keys.value = { items: [], page: 1, total: 0 }; keysError.value = ''; for (const key of Object.keys(rowBindings)) delete rowBindings[key]; cancelImport(); clearSecret(); unbindTarget.value = null; deleteTarget.value = null; noticeAccount.value = 0; walletRefreshError.value = '' }
 async function reload() {
   const generation = ++listGeneration
@@ -251,8 +287,24 @@ function selectRelay(value: RelayAccount) {
   const saved = keySnapshots.get(value.id)
   if (saved) { keys.value = saved; keysLoaded.value = true; keysError.value = saved.last_error || ''; resetRowBindings(true) }
 }
-function walletOrderChanged() { void reload() }
+const localOrderChange = new Event('relay-wallet-order-changed')
+function walletOrderChanged(event: Event) {
+  if (event !== localOrderChange) void reload()
+}
 window.addEventListener('relay-wallet-order-changed', walletOrderChanged)
+function moveRelay(index: number, direction: -1 | 1) {
+  const destination = index + direction
+  if (reorderDisabled.value || destination < 0 || destination >= relays.value.length) return
+  const ids = relays.value.map(relay => relay.id)
+  const [id] = ids.splice(index, 1)
+  if (id === undefined) return
+  ids.splice(destination, 0, id)
+  return run(async () => {
+    await relayAPI.reorder(ids)
+    window.dispatchEvent(localOrderChange)
+    if (alive) await reload()
+  })
+}
 function editRelay() { if (current.value) { Object.assign(form, blank(), current.value, { token: '' }); editing.value = true } }
 function saveRelay() { return run(async () => { const result = await relayAPI.save(selectedId.value, { ...form }); if (!alive) return; form.token = ''; selectedId.value = result.id; editing.value = false; notifyRelayWalletChanged(result); await reload(); resetDetails(); void loadKeys(); notice.value = '中转站账号已保存' }) }
 function savePinned(relay: RelayAccount, pinned: boolean) {
@@ -305,19 +357,43 @@ function reveal(key: RelayKey) { return run(async () => {
   revealed.value = { name: key.name, value }; secretTimer = setTimeout(clearSecret, 60000)
 }) }
 async function copySecret() { if (!revealed.value) return; try { await navigator.clipboard.writeText(revealed.value.value); secretNotice.value = 'Key 已复制' } catch { secretNotice.value = '复制失败，请手动复制' } }
+async function loadImportProxies() {
+  const generation = importGeneration
+  importProxyState.value = 'loading'
+  try {
+    const proxies = await proxiesAPI.getAllWithCount()
+    if (generation !== importGeneration) return
+    importProxies.value = proxies
+    importForm.proxy_id = latestUsableProxy(proxies)
+    importProxyState.value = 'ready'
+  } catch {
+    if (generation === importGeneration) importProxyState.value = 'error'
+  }
+}
 async function prepareImport(key: RelayKey) {
+  const generation = ++importGeneration
   clearSecret(); importKey.value = key
-  Object.assign(importForm, { name: `${current.value?.name} · ${key.name || key.id}`.slice(0, 120), base_url: current.value?.base_url || '', rate_multiplier: 1, rate_sync_enabled: true, api_key: '', group_ids: [] })
-  try { localGroups.value = await groupsAPI.getAll() } catch { error.value = '本地分组读取失败，可稍后重试' }
+  Object.assign(importForm, { name: `${current.value?.name} · ${key.name || key.id}`.slice(0, 120), base_url: current.value?.base_url || '', concurrency: '', rate_multiplier: 1, rate_sync_enabled: true, api_key: '', group_ids: [], proxy_id: null })
+  localGroups.value = []
+  void loadImportProxies()
+  try {
+    const groups = await groupsAPI.getAll()
+    if (generation === importGeneration) localGroups.value = groups
+  } catch {
+    if (generation === importGeneration) error.value = '本地分组读取失败，可稍后重试'
+  }
 }
 function doImport() { return run(async () => {
-  if (!importKey.value) return
-  const value = await relayAPI.importKey(selectedId.value, importKey.value.id, { ...importForm })
+  if (!importKey.value || importProxyState.value !== 'ready') return
+  const value = await relayAPI.importKey(selectedId.value, importKey.value.id, {
+    ...importForm,
+    concurrency: importForm.concurrency === '' ? undefined : importForm.concurrency
+  })
   if (!alive) return
   cancelImport()
   await reload(); await loadLocalAccounts(); resetRowBindings(true)
   noticeAccount.value = value.account_id
-  notice.value = value.existing ? '此 Key 已有关联账号，已保留原配置' : '已添加并绑定账号，后台将自动匹配上游分组与定价，并定时同步此 Key 的倍率'
+  notice.value = value.existing ? '此 Key 已有关联账号，已保留原配置' : '已添加账号并关联上游 Key，后台会尝试同步模型和上游定价'
 }) }
 async function loadLocalAccounts() {
   try {

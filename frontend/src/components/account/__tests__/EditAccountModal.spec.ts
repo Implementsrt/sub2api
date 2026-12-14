@@ -378,7 +378,7 @@ describe('EditAccountModal', () => {
     expect(payload.extra.openai_passthrough).toBe(true)
     expect(payload.extra.openai_passthrough_model_filter).toBe(true)
     expect(payload.credentials.model_mapping).toEqual({ 'gpt-5.2-2025-12-11': 'gpt-5.2-2025-12-11' })
-    expect(payload.group_ids).toEqual([17])
+    expect(payload).not.toHaveProperty('group_ids')
     wrapper.unmount()
   })
 
@@ -1391,6 +1391,29 @@ describe('EditAccountModal', () => {
         'gpt-5.3-codex-spark': 'gpt-5.3-codex-spark-compact'
       }
     })
+  })
+
+  it('loads a bound group from account details and omits unchanged groups on save', async () => {
+    const account = buildAccount()
+    delete account.group_ids
+    account.groups = [{ id: 7, name: 'Local group', platform: 'openai' }]
+    updateAccountMock.mockReset().mockResolvedValue(account)
+
+    const wrapper = mountModal(account)
+    expect(wrapper.getComponent(GroupSelectorStub).props('modelValue')).toEqual([7])
+    await wrapper.get('form#edit-account-form').trigger('submit.prevent')
+    expect(updateAccountMock).toHaveBeenCalledTimes(1)
+    expect(updateAccountMock.mock.calls[0]?.[1]).not.toHaveProperty('group_ids')
+  })
+
+  it('submits an empty list when the operator clears the assigned groups', async () => {
+    const account = { ...buildAccount(), group_ids: [7] }
+    updateAccountMock.mockReset().mockResolvedValue(account)
+
+    const wrapper = mountModal(account)
+    wrapper.getComponent(GroupSelectorStub).vm.$emit('update:modelValue', [])
+    await wrapper.get('form#edit-account-form').trigger('submit.prevent')
+    expect(updateAccountMock.mock.calls[0]?.[1]?.group_ids).toEqual([])
   })
 
   it('submits OpenAI APIKey Responses support override mode', async () => {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"log/slog"
 	"math"
 	"strconv"
 	"strings"
@@ -256,6 +257,7 @@ func (h *AccountHandler) ImportRelayKey(pricing *UpstreamPricingHandler) gin.Han
 			Platform        string   `json:"platform"`
 			BaseURL         string   `json:"base_url"`
 			GroupIDs        []int64  `json:"group_ids"`
+			ProxyID         *int64   `json:"proxy_id"`
 			Concurrency     int      `json:"concurrency"`
 			RateMultiplier  *float64 `json:"rate_multiplier"`
 			RateSyncEnabled *bool    `json:"rate_sync_enabled"`
@@ -282,10 +284,7 @@ func (h *AccountHandler) ImportRelayKey(pricing *UpstreamPricingHandler) gin.Han
 			pricingError(c, err)
 			return
 		}
-		if body.Concurrency <= 0 {
-			body.Concurrency = 3
-		}
-		if body.Concurrency > 1000 {
+		if body.Concurrency > math.MaxInt32 {
 			response.BadRequest(c, "并发数超出范围")
 			return
 		}
@@ -319,9 +318,14 @@ func (h *AccountHandler) ImportRelayKey(pricing *UpstreamPricingHandler) gin.Han
 			return
 		}
 		rateSync := body.RateSyncEnabled == nil || *body.RateSyncEnabled
+		concurrency := pricing.pricing.RelayImportConcurrency(c.Request.Context(), id)
+		if body.Concurrency > 0 {
+			concurrency = min(concurrency, body.Concurrency)
+		}
 		account, err := h.adminService.CreateAccount(c.Request.Context(), &service.CreateAccountInput{
 			Name: strings.TrimSpace(body.Name), Platform: body.Platform, Type: "apikey",
-			Credentials: map[string]any{"api_key": key, "base_url": connection.BaseURL}, Concurrency: body.Concurrency,
+			Credentials: map[string]any{"api_key": key, "base_url": connection.BaseURL}, Concurrency: concurrency,
+			ProxyID:  body.ProxyID,
 			Priority: 50, RateMultiplier: body.RateMultiplier, GroupIDs: body.GroupIDs, SkipDefaultGroupBind: len(body.GroupIDs) == 0,
 			ProbeEnabled: &rateSync, RateSyncEnabled: &rateSync,
 		})
@@ -338,5 +342,29 @@ func (h *AccountHandler) ImportRelayKey(pricing *UpstreamPricingHandler) gin.Han
 			return
 		}
 		response.Success(c, gin.H{"account_id": account.ID, "existing": false})
+		h.scheduleImportedRelayModelSync(account)
 	}
+}
+
+func (h *AccountHandler) scheduleImportedRelayModelSync(account *service.Account) {
+	if h.accountTestService == nil {
+		return
+	}
+	go func() {
+		defer func() {
+			if recover() != nil {
+				slog.Error("relay_import_model_sync_panic", "account_id", account.ID)
+			}
+		}()
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		if err := h.accountTestService.SyncImportedRelayModels(ctx, account); err != nil {
+			var syncErr *service.UpstreamModelSyncError
+			if errors.As(err, &syncErr) {
+				slog.Warn("relay_import_model_sync_failed", "account_id", account.ID, "kind", syncErr.Kind)
+				return
+			}
+			slog.Warn("relay_import_model_sync_failed", "account_id", account.ID)
+		}
+	}()
 }
