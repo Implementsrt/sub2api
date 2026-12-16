@@ -4,7 +4,8 @@ import { useI18n } from 'vue-i18n'
 export interface Price {
   input_token_limit?: number
   model: string
-  mode: 'token' | 'per_request' | 'unavailable'
+  mode: 'token' | 'per_request' | 'tiered_expr' | 'unavailable'
+  billing_expr?: string
   input: string | null
   output: string | null
   cache_read: string | null
@@ -92,6 +93,7 @@ export interface UpstreamEstimate {
   group?: string
   multiplier?: string
   model?: string
+  matched_tier?: string
   pricing_at?: string
   synced_at?: string
   price?: Price
@@ -116,7 +118,7 @@ const messages = {
     lastSuccess: '最近成功', nextSync: '下次同步', never: '尚无', manualOnly: '仅手动', changedAccount: '上游账号地址或 Key 已变化，请重新填写凭证并预览。',
     supported: '可估算模型', unsupported: '暂不支持', model: '上游模型', mode: '计价方式', input: '输入', output: '输出',
     cacheRead: '缓存读取', cacheWrite: '缓存写入（默认）', cache1h: '缓存写入 / 1 小时', cache30m: '缓存写入 / 30 分钟', cache12h: '缓存写入 / 12 小时',
-    request: '每次请求（USD）', tokenMode: '按 Token', requestMode: '按次', multiplier: '上游分组倍率', unit: '单价：USD / 百万 Token，尚未乘上游倍率',
+    request: '每次请求（USD）', tokenMode: '按 Token', requestMode: '按次', expressionMode: '按上游公式', matchedTier: '计费档位', multiplier: '上游分组倍率', unit: '单价：USD / 百万 Token，尚未乘上游倍率',
     added: '新增', changed: '变更', removed: '移除', unknown: '未知', manual: '人工覆盖', editManual: '编辑人工覆盖',
     overrideHint: '人工覆盖优先于同步价格；留空表示未知，0 表示免费。修改后须重新预览并应用。',
     saveOverride: '加入待应用规则', removeOverride: '移除覆盖', clearEditor: '清空编辑', history: '同步记录', versions: '价格版本',
@@ -141,7 +143,7 @@ const messages = {
     lastSuccess: 'Last success', nextSync: 'Next sync', never: 'None yet', manualOnly: 'Manual only', changedAccount: 'The upstream URL or key changed. Enter the panel token again and preview.',
     supported: 'Supported models', unsupported: 'Unsupported', model: 'Upstream model', mode: 'Billing mode', input: 'Input', output: 'Output',
     cacheRead: 'Cache read', cacheWrite: 'Cache write (default)', cache1h: 'Cache write / 1 hour', cache30m: 'Cache write / 30 min', cache12h: 'Cache write / 12 hours',
-    request: 'Per request (USD)', tokenMode: 'Per token', requestMode: 'Per request', multiplier: 'Upstream group multiplier', unit: 'USD per million tokens, before the upstream multiplier',
+    request: 'Per request (USD)', tokenMode: 'Per token', requestMode: 'Per request', expressionMode: 'Upstream formula', matchedTier: 'Pricing tier', multiplier: 'Upstream group multiplier', unit: 'USD per million tokens, before the upstream multiplier',
     added: 'Added', changed: 'Changed', removed: 'Removed', unknown: 'Unknown', manual: 'Manual override', editManual: 'Edit manual override',
     overrideHint: 'Overrides take priority over synced prices. Blank means unknown; 0 means free. Preview and apply after editing.',
     saveOverride: 'Add to pending rules', removeOverride: 'Remove override', clearEditor: 'Clear editor', history: 'Sync history', versions: 'Price versions',

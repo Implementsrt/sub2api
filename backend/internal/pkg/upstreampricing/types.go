@@ -47,6 +47,7 @@ type Price struct {
 	InputTokenLimit  int               `json:"input_token_limit,omitempty"`
 	Model            string            `json:"model"`
 	Mode             string            `json:"mode"`
+	BillingExpr      string            `json:"billing_expr,omitempty"`
 	Input            *string           `json:"input"`
 	Output           *string           `json:"output"`
 	CacheRead        *string           `json:"cache_read"`
@@ -88,6 +89,7 @@ type Usage struct {
 	CacheWrite30m      int                    `json:"cache_write_30m"`
 	CacheWrite12h      int                    `json:"cache_write_12h"`
 	ServiceTier        string                 `json:"service_tier,omitempty"`
+	RequestServiceTier *string                `json:"request_service_tier,omitempty"`
 	ExtraUnits         bool                   `json:"extra_units"`
 }
 
@@ -102,6 +104,7 @@ type Estimate struct {
 	Group          string                 `json:"group,omitempty"`
 	Multiplier     string                 `json:"multiplier,omitempty"`
 	Model          string                 `json:"model,omitempty"`
+	MatchedTier    string                 `json:"matched_tier,omitempty"`
 	PricingAt      time.Time              `json:"pricing_at,omitempty"`
 	SyncedAt       time.Time              `json:"synced_at,omitempty"`
 	Price          *Price                 `json:"price,omitempty"`
@@ -203,6 +206,10 @@ func ValidatePrice(p Price) error {
 	if strings.TrimSpace(p.Model) != p.Model || p.Model == "" || len(p.Model) > 300 || p.Model == "*" {
 		return safeError("模型名称无效")
 	}
+	if p.Mode == newAPITieredMode {
+		_, err := compileNewAPIExpression(p.BillingExpr)
+		return err
+	}
 	if p.Mode != "token" && p.Mode != "per_request" && p.Mode != "unavailable" {
 		return safeError("不支持的计价模式")
 	}
@@ -232,7 +239,7 @@ func finalize(c *Catalog, overrides []Price) error {
 	}
 	manual := map[string]Price{}
 	for _, p := range overrides {
-		if p.Mode == "unavailable" {
+		if p.Mode != "token" && p.Mode != "per_request" {
 			return safeError("人工覆盖仅支持明确单价")
 		}
 		if err := ValidatePrice(p); err != nil {
@@ -280,10 +287,6 @@ func Calculate(c Catalog, u Usage) Estimate {
 		e.Reason = "请求包含尚未适配的图片、音频、工具或缓存存储计费维度"
 		return e
 	}
-	if u.ServiceTier != "" && u.ServiceTier != "default" && u.ServiceTier != "standard" {
-		e.Reason = "尚未适配此服务层级的上游定价"
-		return e
-	}
 	var p *Price
 	for i := range c.Models {
 		if c.Models[i].Model == u.Model {
@@ -295,18 +298,37 @@ func Calculate(c Catalog, u Usage) Estimate {
 		e.Reason = "模型不在该版本的分组价格目录中"
 		return e
 	}
+	if p.Mode != newAPITieredMode && u.ServiceTier != "" && u.ServiceTier != "default" && u.ServiceTier != "standard" {
+		e.Reason = "尚未适配此服务层级的上游定价"
+		return e
+	}
 	e.Price = p
 	if p.Mode == "unavailable" {
 		e.Reason = p.Reason
 		return e
 	}
-	if err := ValidatePrice(*p); err != nil {
-		e.Reason = "价格快照无效"
-		return e
-	}
 	ratio, err := decimal(c.Group.Multiplier)
 	if err != nil {
 		e.Reason = "上游倍率无效"
+		return e
+	}
+	if p.Mode == newAPITieredMode {
+		formula, err := compileNewAPIExpression(p.BillingExpr)
+		if err != nil {
+			e.Reason = "价格快照的计费公式无效"
+			return e
+		}
+		total, tier, err := formula.cost(u)
+		if err != nil {
+			e.Reason, _ = PublicMessage(err)
+			return e
+		}
+		amount := format(total.Mul(total, ratio), 42)
+		e.Status, e.Amount, e.MatchedTier = "estimated", &amount, tier
+		return e
+	}
+	if err := ValidatePrice(*p); err != nil {
+		e.Reason = "价格快照无效"
 		return e
 	}
 	total := new(big.Rat)

@@ -27,6 +27,13 @@ func TestUpstreamPricingCapturePreservesRawUsage(t *testing.T) {
 	require.Equal(t, 700, open.CacheRead)
 	require.Equal(t, 60, open.CacheWrite30m)
 	require.Equal(t, 40, open.CacheWrite12h)
+	require.NotNil(t, open.RequestServiceTier)
+	require.Empty(t, *open.RequestServiceTier)
+	priority := "priority"
+	ai.ServiceTier, ai.UpstreamResponseServiceTier = &priority, "default"
+	open = captureOpenAIUpstreamUsage(&OpenAIRecordUsageInput{Account: account, Result: ai})
+	require.Equal(t, "default", open.ServiceTier)
+	require.Equal(t, "priority", *open.RequestServiceTier)
 	account.Type = "oauth"
 	require.Nil(t, captureOpenAIUpstreamUsage(&OpenAIRecordUsageInput{Account: account, Result: ai}))
 }

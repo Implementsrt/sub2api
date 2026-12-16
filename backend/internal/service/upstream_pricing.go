@@ -98,6 +98,10 @@ func captureOpenAIUpstreamUsage(input *OpenAIRecordUsageInput) *upstreampricing.
 	if u == nil {
 		return nil
 	}
+	// New API param("service_tier") reads the outbound request, even when the
+	// response reports a different tier. Empty is distinct from missing history.
+	requestTier := u.ServiceTier
+	u.RequestServiceTier = &requestTier
 	u.Input = r.Usage.InputTokens - r.Usage.CacheReadInputTokens - r.Usage.CacheCreationInputTokens
 	u.ResponseCharge = r.ForkUpstreamCharge.Validated()
 	u.Output = r.Usage.OutputTokens

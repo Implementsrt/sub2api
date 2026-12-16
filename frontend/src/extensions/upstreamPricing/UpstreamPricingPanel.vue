@@ -85,7 +85,8 @@
             <td class="p-2">{{ p.input ?? '—' }}</td><td class="p-2">{{ p.output ?? '—' }}</td><td class="p-2">{{ p.cache_read ?? '—' }}</td><td class="p-2">{{ p.cache_write ?? '—' }}</td>
             <td v-if="catalog.currency === 'CNY'" class="p-2">{{ formatOfficialDiscount(p.official_discount) }}</td>
             <td class="max-w-72 p-2">
-              {{ p.mode === 'unavailable' ? p.reason : p.mode === 'per_request' ? labels.requestMode : labels.tokenMode }}
+              <details v-if="p.mode === 'tiered_expr'"><summary>{{ labels.expressionMode }}</summary><code class="break-all">{{ p.billing_expr }}</code></details>
+              <template v-else>{{ p.mode === 'unavailable' ? p.reason : p.mode === 'per_request' ? labels.requestMode : labels.tokenMode }}</template>
               <span v-if="p.request && (p.mode === 'per_request' || catalog.currency === 'CNY')"> {{ catalog.currency === 'CNY' ? '¥' : '$' }}{{ p.request }}/次</span>
               <details v-if="p.quoted_tiers?.length"><summary>规格参考价</summary><ul><li v-for="tier in p.quoted_tiers" :key="tier.label">
                 {{ tier.label }} · {{ tier.price == null ? `¥${tier.input ?? '—'} / ¥${tier.output ?? '—'}` : `¥${tier.price} / ${tier.unit === 'per_image' ? '张' : tier.unit === 'per_second' ? '秒' : '次'}` }}
@@ -170,7 +171,7 @@ const priceFields = computed<{ key: PriceField; label: string }[]>(() => [
 ])
 function setPrice(key: PriceField | 'request', event: Event) { const value = (event.target as HTMLInputElement).value.trim(); editor[key] = value === '' ? null : value }
 function clearEditor() { Object.assign(editor, blankPrice(), { input_token_limit: undefined, cache_write_1h: null, cache_write_30m: null, cache_write_12h: null }) }
-function editOverride({ official_discount, quoted_tiers, ...p }: Price) { clearEditor(); Object.assign(editor, p, { mode: p.mode === 'unavailable' ? 'token' : p.mode }); editorOpen.value = true }
+function editOverride({ official_discount, quoted_tiers, billing_expr, ...p }: Price) { clearEditor(); Object.assign(editor, p, { mode: p.mode === 'per_request' ? 'per_request' : 'token' }); editorOpen.value = true }
 function saveOverride() {
   if (!editor.model) return
   const p = { ...editor, manual: true, reason: undefined }

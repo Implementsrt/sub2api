@@ -352,6 +352,13 @@ func NormalizeNewAPI(v map[string]any, g Group) (Catalog, error) {
 		}
 		if len(array(m["billing_plugin_variants"])) > 0 || m["billing_usage_schema"] != nil {
 			p.Reason = "包含尚未适配的插件或额外计费维度"
+		} else if stringValue(m["billing_mode"]) == newAPITieredMode {
+			formula := strings.TrimSpace(stringValue(m["billing_expr"]))
+			if _, err := compileNewAPIExpression(formula); err != nil {
+				p.Reason, _ = PublicMessage(err)
+			} else {
+				p.Mode, p.BillingExpr = newAPITieredMode, formula
+			}
 		} else if mode := stringValue(m["billing_mode"]); mode != "" && mode != "ratio" && !(mode == "per_request" && stringValue(m["quota_type"]) == "1") {
 			p.Reason = "尚未适配表达式、阶梯或其他计价模式"
 		} else {
