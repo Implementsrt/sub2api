@@ -3921,8 +3921,8 @@ func TestGPT61SolOfflineCodexCatalog(t *testing.T) {
 	m := catalog.Models[0]
 	require.Equal(t, "gpt-6.1-sol", m["slug"])
 	require.Equal(t, "low", m["default_reasoning_level"])
-	require.EqualValues(t, 500000, m["context_window"])
-	require.EqualValues(t, 872000, m["max_context_window"])
+	require.EqualValues(t, 272000, m["context_window"])
+	require.EqualValues(t, 272000, m["max_context_window"])
 	require.Equal(t, "xhigh", m["multi_agent_reasoning_effort"])
 	require.Equal(t, "v2", m["multi_agent_version"])
 	require.Nil(t, m["default_service_tier"])
@@ -3982,8 +3982,8 @@ func TestGPT61SolAPIKeyCatalogContextWindow(t *testing.T) {
 		body string
 		want int64
 	}{
-		{"missing uses updated default", `{"models":[{"slug":"gpt-6.1-sol"}]}`, 500_000},
-		{"null uses updated default", `{"models":[{"slug":"gpt-6.1-sol","context_window":null}]}`, 500_000},
+		{"missing uses local default", `{"models":[{"slug":"gpt-6.1-sol"}]}`, 272_000},
+		{"null uses local default", `{"models":[{"slug":"gpt-6.1-sol","context_window":null}]}`, 272_000},
 		{"lower upstream window is preserved", `{"models":[{"slug":"gpt-6.1-sol","context_window":272000}]}`, 272_000},
 		{"higher upstream window is preserved", `{"models":[{"slug":"gpt-6.1-sol","context_window":1000000,"max_context_window":1000000}]}`, 1_000_000},
 	} {

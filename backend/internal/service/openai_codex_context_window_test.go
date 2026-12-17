@@ -152,6 +152,32 @@ func TestCodexContextWindowRegistryEnrichment(t *testing.T) {
 	}
 }
 
+func TestCodexSolContextWindowLimitsGeneratedCatalogWithSyncedMetadata(t *testing.T) {
+	account := Account{
+		ID: 1, Platform: PlatformOpenAI, Type: AccountTypeAPIKey, Status: StatusActive, Schedulable: true,
+		Credentials: map[string]any{"model_mapping": map[string]any{
+			"gpt-6.1-sol": "gpt-6.1-sol", "sol-alias": "gpt-6.2-sol",
+		}},
+	}
+	account.SetUpstreamModelMetadataSnapshot(UpstreamModelMetadataSnapshot{Models: map[string]UpstreamModelMetadata{
+		"gpt-6.1-sol": {ID: "gpt-6.1-sol", ContextWindow: 240000, MaxContextWindow: 872000},
+		"gpt-6.2-sol": {ID: "gpt-6.2-sol", ContextWindow: 500000, MaxContextWindow: 872000},
+	}})
+	const groupID int64 = 7042
+	svc := &GatewayService{accountRepo: codexModelsVisibilityAccountRepo{byGroup: map[int64][]Account{groupID: {account}}}}
+	body, err := svc.BuildCodexModelsManifestForGroup(
+		context.Background(), &Group{ID: groupID, Platform: PlatformOpenAI}, "", []string{"gpt-6.1-sol", "sol-alias"},
+	)
+	require.NoError(t, err)
+	models := decodeCodexManifestModels(t, body)
+	require.Len(t, models, 2)
+	require.EqualValues(t, 240000, models[0]["context_window"])
+	require.EqualValues(t, 272000, models[0]["max_context_window"])
+	require.Equal(t, "sol-alias", models[1]["slug"])
+	require.EqualValues(t, 272000, models[1]["context_window"])
+	require.EqualValues(t, 272000, models[1]["max_context_window"])
+}
+
 func codexContextWindowAccount(t *testing.T, id int64, fields string) Account {
 	t.Helper()
 	account := Account{

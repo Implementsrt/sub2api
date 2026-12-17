@@ -1002,6 +1002,48 @@ func TestCodexModelsPinnedAccountsETagMatchReturns304(t *testing.T) {
 	require.Empty(t, second.Body.Bytes())
 }
 
+func TestCodexModelsLimitsUpstreamSolContextBeforeETag(t *testing.T) {
+	account := newPinnedCodexAccount(2, service.StatusActive, true, false)
+	account.Credentials["model_mapping"] = map[string]any{
+		"gpt-6.1-sol": "gpt-6.1-sol", "sol-alias": "gpt-6.2-sol", "gpt-6.2-astra": "gpt-6.2-astra",
+	}
+	upstream := &codexModelsPinnedHTTPUpstream{bodies: map[int64]string{
+		2: `{"models":[
+			{"slug":"gpt-6.1-sol","context_window":500000,"max_context_window":872000,"auto_compact_token_limit":450000},
+			{"slug":"gpt-6.2-sol","context_window":250000,"max_context_window":260000},
+			{"slug":"gpt-6.2-astra","context_window":500000,"max_context_window":872000}
+		]}`,
+	}}
+	handler := newPinnedCodexTestHandler([]service.Account{account}, upstream, 3)
+	group := &service.Group{
+		ID:       85,
+		Platform: service.PlatformOpenAI,
+		CodexModelsManifestConfig: service.GroupCodexModelsManifestConfig{
+			Enabled: true, AccountIDs: []int64{2},
+		},
+	}
+	first := performPinnedCodexModelsRequest(t, handler, group, "")
+	require.Equal(t, http.StatusOK, first.Code, first.Body.String())
+	type catalogModel struct {
+		Slug      string `json:"slug"`
+		Window    int    `json:"context_window"`
+		MaxWindow int    `json:"max_context_window"`
+		Compact   int    `json:"auto_compact_token_limit"`
+	}
+	var body struct {
+		Models []catalogModel `json:"models"`
+	}
+	require.NoError(t, json.Unmarshal(first.Body.Bytes(), &body))
+	require.ElementsMatch(t, []catalogModel{
+		{Slug: "gpt-6.1-sol", Window: 272000, MaxWindow: 272000, Compact: 272000},
+		{Slug: "sol-alias", Window: 250000, MaxWindow: 260000},
+		{Slug: "gpt-6.2-astra", Window: 500000, MaxWindow: 872000},
+	}, body.Models)
+	etag := first.Header().Get("ETag")
+	require.Equal(t, service.CodexModelsManifestETag(first.Body.Bytes()), etag)
+	require.Equal(t, http.StatusNotModified, performPinnedCodexModelsRequest(t, handler, group, etag).Code)
+}
+
 func TestCodexModelsDiscoveryProjectsWildcardMappingWithoutAllowlist(t *testing.T) {
 	for _, mode := range []string{"ordinary", "pinned", "fallback"} {
 		t.Run(mode, func(t *testing.T) {

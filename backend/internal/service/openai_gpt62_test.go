@@ -180,7 +180,12 @@ func TestGPT62OfflineCodexCatalogAndAccountTiers(t *testing.T) {
 		require.Equal(t, "code_mode_only", raw["tool_mode"])
 		require.NotEmpty(t, openai.CodexBaseInstructionsForModel(tc.model))
 		descriptor := newConfiguredCodexModelDescriptor(tc.model)
-		require.EqualValues(t, tc.window, descriptor.ContextWindow)
+		require.EqualValues(t, 272000, descriptor.ContextWindow)
+		if tc.model == "gpt-6.2-sol" {
+			require.EqualValues(t, 272000, descriptor.MaxContextWindow)
+		} else {
+			require.EqualValues(t, 872000, descriptor.MaxContextWindow)
+		}
 		require.Equal(t, "low", *descriptor.DefaultReasoningLevel)
 		for _, kind := range []string{AccountTypeOAuth, AccountTypeAPIKey} {
 			account := &Account{Platform: PlatformOpenAI, Type: kind}

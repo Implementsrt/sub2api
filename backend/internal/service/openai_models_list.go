@@ -275,14 +275,17 @@ func projectAccountModelAliases(body []byte, account *Account, group *Group, cod
 	return json.Marshal(envelope)
 }
 
-// ApplyPinnedCodexModelsMapping projects all remotely discovered Codex catalogs,
-// including ordinary discovery and pinned scheduler fallback. Locally generated
-// catalogs retain their existing policy and do not pass through this function.
+// ApplyPinnedCodexModelsMapping projects all remotely discovered Codex catalogs
+// to public model names and applies the context limits for those models.
 func ApplyPinnedCodexModelsMapping(response *OpenAIModelsResponse, account *Account, group *Group) error {
 	if group == nil || group.Platform != PlatformOpenAI {
 		return nil
 	}
 	body, err := projectAccountModelsBody(response.Body, account, group, true)
+	if err != nil {
+		return err
+	}
+	body, err = limitCodexSolManifestContext(body, account)
 	if err != nil {
 		return err
 	}

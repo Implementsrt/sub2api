@@ -563,9 +563,6 @@ func newConfiguredCodexModelDescriptor(modelID string) configuredCodexModelDescr
 		}
 		descriptor.Slug = modelID
 		descriptor.officialMetadata = openai.CodexGPT61SolMetadata
-		// The October 12, 2026 Codex/Work default increased to 500k after
-		// the bundled official snapshot. Explicit upstream metadata still wins.
-		descriptor.ContextWindow = 500_000
 		// GPT-6.3 Astra, GPT-6.2 Sol/Astra, and GPT-6.1 Terra now occupy slots 1..4.
 		descriptor.Priority = 5
 	}
@@ -600,6 +597,9 @@ func newConfiguredCodexModelDescriptor(modelID string) configuredCodexModelDescr
 		descriptor.Slug = modelID
 		descriptor.officialMetadata = openai.CodexGPT61TerraMetadata
 		descriptor.Priority = 4
+	}
+	if isCodexSolContextLimited(modelID) {
+		descriptor.ContextWindow, descriptor.MaxContextWindow = limitCodexSolContextWindows(descriptor.ContextWindow, descriptor.MaxContextWindow)
 	}
 	return descriptor
 }
@@ -1050,6 +1050,9 @@ func buildCodexModelsManifest(
 		descriptor.SupportsSearchTool = searchToolModels[modelID]
 		if metadata, ok := modelMetadata[modelID]; ok {
 			applyUpstreamModelMetadataToCodexDescriptor(&descriptor, metadata)
+		}
+		if isCodexSolContextLimited(modelID) || isCodexSolContextLimited(metadataModelID) {
+			descriptor.ContextWindow, descriptor.MaxContextWindow = limitCodexSolContextWindows(descriptor.ContextWindow, descriptor.MaxContextWindow)
 		}
 		if imageInputModels[modelID] {
 			// Apply the capability-derived modality after upstream metadata so
