@@ -336,6 +336,7 @@
               :batched-usage-loading="usageBatchLoadingByAccountId[String(row.id)] === true"
               :request-batched-usage="isDesktopViewport ? queueBatchedUsage : null"
               @account-updated="handleAccountUpdated"
+              @account-error="handleAccountError"
               @usage-loaded="handleAccountUsageLoaded(row.id, $event)"
             />
           </template>
@@ -2350,6 +2351,10 @@ const handleAccountUpdated = (updatedAccount: Account) => {
   patchAccountInList(updatedAccount)
   enterAutoRefreshSilentWindow()
   if (hadNewAPIRate) void refreshUpstreamBillingRates(true)
+}
+const handleAccountError = ({ id, message }: { id: number; message: string }) => {
+  const account = accounts.value.find(item => item.id === id)
+  if (account) handleAccountUpdated({ ...account, status: 'error', schedulable: false, error_message: message })
 }
 const syncUpstreamGroup = async (account: AccountListItem) => {
   if (syncingUpstreamGroup.has(account.id)) return
