@@ -1,21 +1,22 @@
 <template>
   <section class="border-b border-gray-100 px-4 py-2 text-sm dark:border-dark-700/50">
     <div class="flex flex-wrap items-center gap-2">
-      <span>{{ labels.cacheToday }}</span>
+      <span v-if="showAccountCost || !summary">{{ labels.cacheToday }}</span>
       <button
         v-if="summary"
         type="button"
         :aria-expanded="expanded"
-        :title="labels.cacheCost"
+        :title="showAccountCost ? labels.cacheCost : undefined"
         class="inline-flex items-center gap-1 font-medium tabular-nums hover:underline"
         :class="costColor(summary)"
         @click="expanded = !expanded"
       >
-        {{ cost(summary) }}
+        {{ showAccountCost ? cost(summary) : labels.cacheToday }}
         <Icon :name="expanded ? 'chevronUp' : 'chevronDown'" size="xs" />
       </button>
       <span v-else class="text-xs text-gray-500">{{ failed ? labels.unavailable : labels.cacheLoading }}</span>
-      <span v-if="summary?.unpriced" class="text-xs text-gray-500">{{ unpriced(summary) }}</span>
+      <slot name="page-counts" />
+      <span v-if="showAccountCost && summary?.unpriced" class="text-xs text-gray-500">{{ unpriced(summary) }}</span>
     </div>
     <div v-if="expanded && summary" class="mt-2 space-y-2">
       <p v-if="!summary.groups.length" class="text-xs text-gray-500">{{ labels.cacheNoDetails }}</p>
@@ -39,7 +40,7 @@
           <span>{{ group.model }}</span>
           <span class="flex flex-wrap gap-2 text-gray-500">
             {{ labels.cacheAnomaly }} {{ group.anomalies }} · {{ labels.cacheDrop }} {{ group.drops }}
-            <span class="tabular-nums" :class="costColor(group)">{{ cost(group) }}</span>
+            <span v-if="showAccountCost" class="tabular-nums" :class="costColor(group)">{{ cost(group) }}</span>
           </span>
         </button>
       </component>
@@ -54,8 +55,10 @@
           <li v-for="row in detailPage.items" :key="row.id" class="flex flex-wrap items-center gap-2 px-2 py-1 text-xs">
             <time :datetime="row.created_at" class="tabular-nums text-gray-500">{{ clock.format(new Date(row.created_at)) }}</time>
             <CacheMonitoringCell :row="row" />
-            <CacheExtraCost class="ml-auto" :amount="row.cache_extra_cost" />
-            <span v-if="row.cache_extra_cost == null" class="ml-auto text-gray-500">—</span>
+            <template v-if="showAccountCost">
+              <CacheExtraCost class="ml-auto" :amount="row.cache_extra_cost" />
+              <span v-if="row.cache_extra_cost == null" class="ml-auto text-gray-500">—</span>
+            </template>
           </li>
         </ul>
         <Pagination
@@ -101,7 +104,9 @@ interface Detail extends CacheAlertFields {
   created_at: string
 }
 
-const props = defineProps<{ admin?: boolean; refresh: number }>()
+const props = withDefaults(defineProps<{ admin?: boolean; refresh: number; showAccountCost?: boolean }>(), {
+  showAccountCost: true,
+})
 const { t } = useI18n()
 const labels = usePersonalUsageLabels()
 const clock = new Intl.DateTimeFormat('en-GB', { timeStyle: 'medium', timeZone: 'Asia/Shanghai' })

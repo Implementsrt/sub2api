@@ -89,7 +89,7 @@ func TestPersonalUsageToolExcludedBetweenTurns(t *testing.T) {
 		r := &executionUsageRepo{rows: []UsageLog{base, tool, after}, identities: map[int64]*personalusage.Identity{
 			1: {ThreadID: "child"}, 2: {ThreadID: "child", Kind: kind}, 3: {ThreadID: "child"},
 		}}
-		alerts, err := NewUsageService(r, nil, nil, nil).PersonalUsageCacheAlerts(context.Background(), 42, []UsageLog{tool, after})
+		alerts, err := NewUsageService(r, nil, nil, nil).PersonalUsageCacheAlerts(context.Background(), 42, []UsageLog{tool, after}, nil)
 		require.NoError(t, err)
 		require.NotContains(t, alerts, int64(2))
 		require.NotNil(t, alerts[3].CacheDrop, "a tool must not interrupt comparison between actual model turns")

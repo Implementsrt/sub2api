@@ -187,7 +187,9 @@
       </div>
 
       <template v-if="activeTab === 'usage'">
-        <CacheTodaySummary :refresh="cacheTodayRefresh" />
+        <CacheTodaySummary :refresh="cacheTodayRefresh" :show-account-cost="authStore.isAdmin">
+          <template #page-counts><CachePageCounts v-model="cachePageFilter" :rows="usageLogs" /></template>
+        </CacheTodaySummary>
         <UsageTable
           :data="visibleCacheRows"
           :loading="loading"
@@ -208,7 +210,6 @@
           <template #cache-extra-cost="{ row }"><CacheExtraCost :amount="row.cache_extra_cost" /></template>
         </UsageTable>
 
-        <CachePageCounts v-model="cachePageFilter" :rows="usageLogs" />
         <Pagination
           v-if="pagination.total > 0"
           :page="pagination.page"
@@ -242,6 +243,7 @@ import { provideUsageHeaderRefresh } from '@/extensions/personalUsage/headerRefr
 import { computed, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useAppStore } from '@/stores/app'
+import { useAuthStore } from '@/stores/auth'
 import { FeatureFlags, resolveFeatureFlag } from '@/utils/featureFlags'
 import { keysAPI, usageAPI, userGroupsAPI } from '@/api'
 import AppLayout from '@/components/layout/AppLayout.vue'
@@ -286,6 +288,7 @@ import { COMMON_ERROR_STATUS_CODES } from '@/utils/errorBadges'
 
 const { t } = useI18n()
 const appStore = useAppStore()
+const authStore = useAuthStore()
 
 type DistributionMetric = 'tokens' | 'actual_cost'
 type EndpointSource = 'inbound' | 'upstream' | 'path'

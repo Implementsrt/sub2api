@@ -4,12 +4,14 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"maps"
 	"slices"
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/pkg/pagination"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/personalusage"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/timezone"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/upstreampricing"
 )
 
 type personalUsageDayReader interface {
@@ -23,11 +25,14 @@ type CacheUsageTotals struct {
 	Unpriced  int     `json:"unpriced"`
 }
 
-func (t *CacheUsageTotals) add(alert personalusage.CacheAlert) {
+func (t *CacheUsageTotals) add(alert personalusage.CacheAlert, showAccountCost bool) {
 	if alert.CacheDrop != nil {
 		t.Drops++
 	} else {
 		t.Anomalies++
+	}
+	if !showAccountCost {
+		return
 	}
 	if alert.CacheExtraCost == nil {
 		t.Unpriced++
@@ -62,7 +67,7 @@ type CacheUsageToday struct {
 	DetailTotal int                `json:"-"`
 }
 
-func (s *UsageService) PersonalUsageToday(ctx context.Context, userID int64, now time.Time, selection CacheUsageSelection) (CacheUsageToday, error) {
+func (s *UsageService) PersonalUsageToday(ctx context.Context, userID int64, now time.Time, selection CacheUsageSelection, showAccountCost bool) (CacheUsageToday, error) {
 	start := timezone.StartOfDayInUserLocation(now, "Asia/Shanghai")
 	reader, ok := s.usageRepo.(personalUsageDayReader)
 	if !ok {
@@ -84,10 +89,24 @@ func (s *UsageService) PersonalUsageToday(ctx context.Context, userID int64, now
 		}
 	}
 	alerts := detectPersonalUsageCacheAlerts(rows, identities)
-	return summarizePersonalUsageToday(rows, alerts, start, userID, selection), nil
+	if showAccountCost && len(alerts) > 0 {
+		costRows := make([]UsageLog, 0, len(alerts))
+		for _, row := range rows {
+			if _, ok := alerts[row.ID]; ok && !row.CreatedAt.Before(start) {
+				costRows = append(costRows, row)
+			}
+		}
+		estimates := make(map[int64]*upstreampricing.Estimate, len(costRows))
+		for batch := range slices.Chunk(costRows, 1000) {
+			pricing, _ := s.UpstreamEstimates(ctx, userID, batch)
+			maps.Copy(estimates, pricing)
+		}
+		pricePersonalUsageCacheAlerts(rows, alerts, estimates)
+	}
+	return summarizePersonalUsageToday(rows, alerts, start, userID, selection, showAccountCost), nil
 }
 
-func summarizePersonalUsageToday(rows []UsageLog, alerts map[int64]personalusage.CacheAlert, start time.Time, userID int64, selection CacheUsageSelection) CacheUsageToday {
+func summarizePersonalUsageToday(rows []UsageLog, alerts map[int64]personalusage.CacheAlert, start time.Time, userID int64, selection CacheUsageSelection, showAccountCost bool) CacheUsageToday {
 	type groupKey struct {
 		accountID int64
 		model     string
@@ -113,13 +132,13 @@ func summarizePersonalUsageToday(rows []UsageLog, alerts map[int64]personalusage
 			}
 			continue
 		}
-		report.add(alert)
+		report.add(alert, showAccountCost)
 		group := grouped[key]
 		if group == nil {
 			group = &CacheUsageGroup{AccountID: key.accountID, Model: key.model}
 			grouped[key] = group
 		}
-		group.add(alert)
+		group.add(alert, showAccountCost)
 	}
 	for _, group := range grouped {
 		report.Groups = append(report.Groups, *group)

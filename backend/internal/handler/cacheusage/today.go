@@ -11,7 +11,7 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-func Today(c *gin.Context, usage *service.UsageService, userID int64, getAccounts func(context.Context, []int64) ([]*service.Account, error)) {
+func Today(c *gin.Context, usage *service.UsageService, userID int64, showAccountCost bool, getAccounts func(context.Context, []int64) ([]*service.Account, error)) {
 	page, size := response.ParsePagination(c)
 	selection := service.CacheUsageSelection{
 		Model: c.Query("model"),
@@ -32,7 +32,7 @@ func Today(c *gin.Context, usage *service.UsageService, userID int64, getAccount
 
 	ctx, cancel := context.WithTimeout(c.Request.Context(), 10*time.Second)
 	defer cancel()
-	report, err := usage.PersonalUsageToday(ctx, userID, time.Now(), selection)
+	report, err := usage.PersonalUsageToday(ctx, userID, time.Now(), selection, showAccountCost)
 	if err != nil {
 		response.ErrorFrom(c, err)
 		return

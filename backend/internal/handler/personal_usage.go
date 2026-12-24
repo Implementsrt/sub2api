@@ -23,7 +23,8 @@ func (h *UsageHandler) CacheToday(c *gin.Context) {
 		response.Unauthorized(c, "User not authenticated")
 		return
 	}
-	cacheusage.Today(c, h.usageService, subject.UserID, nil)
+	role, _ := middleware.GetUserRoleFromContext(c)
+	cacheusage.Today(c, h.usageService, subject.UserID, role == service.RoleAdmin, nil)
 }
 
 // Embedding the upstream DTO keeps the fork additions out of generated models
@@ -39,8 +40,15 @@ type personalUsageRow struct {
 
 func (h *UsageHandler) personalUsageRows(c *gin.Context, records []service.UsageLog) []personalUsageRow {
 	subject, _ := middleware.GetAuthSubjectFromContext(c)
+	role, _ := middleware.GetUserRoleFromContext(c)
+	var estimates map[int64]*upstreampricing.Estimate
+	if role == service.RoleAdmin {
+		estimateCtx, estimateCancel := context.WithTimeout(c.Request.Context(), 2*time.Second)
+		estimates, _ = h.usageService.UpstreamEstimates(estimateCtx, subject.UserID, records)
+		estimateCancel()
+	}
 	ctx, cancel := context.WithTimeout(c.Request.Context(), 2*time.Second)
-	alerts, err := h.usageService.PersonalUsageCacheAlerts(ctx, subject.UserID, records)
+	alerts, err := h.usageService.PersonalUsageCacheAlerts(ctx, subject.UserID, records, estimates)
 	cancel()
 	status := "ready"
 	if err != nil {
@@ -52,13 +60,6 @@ func (h *UsageHandler) personalUsageRows(c *gin.Context, records []service.Usage
 	identityCancel()
 	if identityErr != nil {
 		status = "unavailable"
-	}
-	role, _ := middleware.GetUserRoleFromContext(c)
-	estimates := map[int64]*upstreampricing.Estimate{}
-	if role == service.RoleAdmin {
-		estimateCtx, estimateCancel := context.WithTimeout(c.Request.Context(), 2*time.Second)
-		estimates, _ = h.usageService.UpstreamEstimates(estimateCtx, subject.UserID, records)
-		estimateCancel()
 	}
 	// Local desktop titles belong to the operator, not arbitrary platform
 	// users. A caller's session header alone does not grant title access.

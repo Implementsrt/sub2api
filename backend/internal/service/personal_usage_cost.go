@@ -3,12 +3,18 @@ package service
 import (
 	"cmp"
 	"math"
+	"strconv"
 
 	"github.com/Wei-Shaw/sub2api/internal/pkg/personalusage"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/upstreampricing"
 )
 
-func personalUsageCacheExtraCost(current, previous *UsageLog, alert personalusage.CacheAlert) *float64 {
-	if current == nil || !personalUsageTokenBilling(current) || current.TotalCost <= 0 || current.ActualCost < 0 {
+func personalUsageCacheExtraCost(current, previous *UsageLog, alert personalusage.CacheAlert, estimate *upstreampricing.Estimate) *float64 {
+	if current == nil || !personalUsageTokenBilling(current) || current.TotalCost <= 0 {
+		return nil
+	}
+	accountBilled := personalUsageAccountBilled(current, estimate)
+	if accountBilled < 0 || math.IsNaN(accountBilled) || math.IsInf(accountBilled, 0) {
 		return nil
 	}
 	inputTokens := max(0, current.InputTokens-current.ImageInputTokens)
@@ -19,7 +25,7 @@ func personalUsageCacheExtraCost(current, previous *UsageLog, alert personalusag
 		missed = int64(expected) - int64(current.CacheReadTokens)
 	}
 	missed = min(missed, available)
-	if missed <= 0 || current.ActualCost == 0 {
+	if missed <= 0 || accountBilled == 0 {
 		zero := 0.0
 		return &zero
 	}
@@ -31,12 +37,33 @@ func personalUsageCacheExtraCost(current, previous *UsageLog, alert personalusag
 	// Usage does not identify which misses became plain input or cache writes.
 	// Spread the estimated reclassification over the recorded mix of both.
 	missPrice := (current.InputCost + current.CacheCreationCost) / float64(available)
-	amount := float64(missed) * (missPrice - readPrice) * (current.ActualCost / current.TotalCost)
+	// The recorded component costs give the missed-cache share of the charge.
+	// Account billing records only a total, so apply that share to the account bill.
+	amount := float64(missed) * (missPrice - readPrice) * (accountBilled / current.TotalCost)
 	if math.IsNaN(amount) || math.IsInf(amount, 0) {
 		return nil
 	}
-	amount = math.Min(current.ActualCost, math.Max(0, amount))
+	amount = math.Min(accountBilled, math.Max(0, amount))
 	return &amount
+}
+
+func personalUsageAccountBilled(row *UsageLog, estimate *upstreampricing.Estimate) float64 {
+	// Same precedence as the account billing amount in the admin usage table.
+	if estimate != nil {
+		if charge := estimate.ResponseCharge.Validated(); charge != nil {
+			if amount, err := strconv.ParseFloat(charge.Amount, 64); err == nil {
+				return amount
+			}
+		}
+	}
+	base := row.TotalCost
+	if row.AccountStatsCost != nil {
+		base = *row.AccountStatsCost
+	}
+	if row.AccountRateMultiplier != nil {
+		base *= *row.AccountRateMultiplier
+	}
+	return base
 }
 
 func personalUsageTokenBilling(row *UsageLog) bool {

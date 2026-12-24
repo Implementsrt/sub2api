@@ -52,7 +52,11 @@ func (s *UsageService) UpstreamEstimates(ctx context.Context, userID int64, reco
 	if reader, ok := s.usageRepo.(interface {
 		ListUpstreamEstimates(context.Context, int64, []int64) (map[int64]*upstreampricing.Estimate, error)
 	}); ok {
-		return reader.ListUpstreamEstimates(ctx, userID, ids)
+		estimates, err := reader.ListUpstreamEstimates(ctx, userID, ids)
+		if estimates == nil {
+			estimates = map[int64]*upstreampricing.Estimate{}
+		}
+		return estimates, err
 	}
 	return map[int64]*upstreampricing.Estimate{}, nil
 }

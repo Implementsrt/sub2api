@@ -1,5 +1,5 @@
 <template>
-  <div v-if="rows.length" class="flex flex-wrap items-center gap-2 px-4 py-2 text-xs text-gray-500 dark:text-gray-400">
+  <div v-if="rows.length" class="flex flex-wrap items-center gap-2 text-xs text-gray-500 dark:text-gray-400">
     <span>{{ labels.cachePage }}</span>
     <button
       v-for="({ type, count, label }) in counts"

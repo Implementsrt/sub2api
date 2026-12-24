@@ -23,7 +23,7 @@ func (h *UsageHandler) CacheToday(c *gin.Context) {
 		response.Forbidden(c, "Cache usage report requires full admin access")
 		return
 	}
-	cacheusage.Today(c, h.usageService, 0, h.adminService.GetAccountsByIDs)
+	cacheusage.Today(c, h.usageService, 0, true, h.adminService.GetAccountsByIDs)
 }
 
 func (h *UsageHandler) upstreamPricingRows(c *gin.Context, records []service.UsageLog) any {
@@ -47,7 +47,7 @@ func (h *UsageHandler) upstreamPricingRows(c *gin.Context, records []service.Usa
 	alertCtx, alertCancel := context.WithTimeout(c.Request.Context(), 2*time.Second)
 	defer alertCancel()
 	for userID, rows := range byUser {
-		userAlerts, err := h.usageService.PersonalUsageCacheAlerts(alertCtx, userID, rows)
+		userAlerts, err := h.usageService.PersonalUsageCacheAlerts(alertCtx, userID, rows, estimates)
 		statuses[userID] = "ready"
 		if err != nil || identityErr != nil {
 			statuses[userID] = "unavailable"

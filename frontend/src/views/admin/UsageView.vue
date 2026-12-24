@@ -124,7 +124,9 @@
         </UsageFilters>
 
         <div v-show="activeTab === 'usage'" class="overflow-hidden rounded-b-2xl">
-          <CacheTodaySummary admin :refresh="cacheTodayRefresh" />
+          <CacheTodaySummary admin :refresh="cacheTodayRefresh">
+            <template #page-counts><CachePageCounts v-model="cachePageFilter" :rows="usageLogs" /></template>
+          </CacheTodaySummary>
           <UsageTable
             flat
             :data="visibleCacheRows"
@@ -144,7 +146,6 @@
             <template #cell-cache_hit_rate="{ row }"><CacheHitRateCell :row="row" /></template>
             <template #cache-extra-cost="{ row }"><CacheExtraCost :amount="row.cache_extra_cost" /></template>
           </UsageTable>
-          <CachePageCounts v-model="cachePageFilter" :rows="usageLogs" />
           <Pagination
             v-if="pagination.total > 0"
             :page="pagination.page"

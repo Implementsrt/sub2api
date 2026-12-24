@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/Wei-Shaw/sub2api/internal/pkg/personalusage"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/upstreampricing"
 )
 
 // Optional extension interface avoids changing upstream UsageLogRepository and
@@ -15,7 +16,8 @@ type personalUsageContextReader interface {
 	ListPersonalUsageContext(context.Context, int64, []UsageLog) ([]UsageLog, error)
 }
 
-func (s *UsageService) PersonalUsageCacheAlerts(ctx context.Context, userID int64, records []UsageLog) (map[int64]personalusage.CacheAlert, error) {
+// A nil accountEstimates map requests alerts without disclosing account costs.
+func (s *UsageService) PersonalUsageCacheAlerts(ctx context.Context, userID int64, records []UsageLog, accountEstimates map[int64]*upstreampricing.Estimate) (map[int64]personalusage.CacheAlert, error) {
 	if len(records) == 0 {
 		return map[int64]personalusage.CacheAlert{}, nil
 	}
@@ -31,7 +33,11 @@ func (s *UsageService) PersonalUsageCacheAlerts(ctx context.Context, userID int6
 	if err != nil {
 		return nil, err
 	}
-	return detectPersonalUsageCacheAlerts(rows, identities), nil
+	alerts := detectPersonalUsageCacheAlerts(rows, identities)
+	if accountEstimates != nil {
+		pricePersonalUsageCacheAlerts(rows, alerts, accountEstimates)
+	}
+	return alerts, nil
 }
 
 func personalUsageUpstreamModel(row UsageLog) string {
@@ -43,7 +49,6 @@ func personalUsageUpstreamModel(row UsageLog) string {
 
 func detectPersonalUsageCacheAlerts(rows []UsageLog, identities map[int64]*personalusage.Identity) map[int64]personalusage.CacheAlert {
 	observations := make([]personalusage.Observation, 0, len(rows))
-	byID := make(map[int64]*UsageLog, len(rows))
 	for _, row := range rows {
 		identity := identities[row.ID]
 		session := identity.Scope()
@@ -65,13 +70,16 @@ func detectPersonalUsageCacheAlerts(rows []UsageLog, identities map[int64]*perso
 			CacheCreationTokens: row.CacheCreationTokens, Compaction: compact,
 		})
 	}
+	return personalusage.Detect(observations)
+}
+
+func pricePersonalUsageCacheAlerts(rows []UsageLog, alerts map[int64]personalusage.CacheAlert, estimates map[int64]*upstreampricing.Estimate) {
+	byID := make(map[int64]*UsageLog, len(rows))
 	for i := range rows {
 		byID[rows[i].ID] = &rows[i]
 	}
-	alerts := personalusage.Detect(observations)
 	for id, alert := range alerts {
-		alert.CacheExtraCost = personalUsageCacheExtraCost(byID[id], byID[alert.PreviousUsageID], alert)
+		alert.CacheExtraCost = personalUsageCacheExtraCost(byID[id], byID[alert.PreviousUsageID], alert, estimates[id])
 		alerts[id] = alert
 	}
-	return alerts
 }

@@ -1,5 +1,5 @@
 import { flushPromises, mount } from '@vue/test-utils'
-import { defineComponent, ref } from 'vue'
+import { defineComponent, h, ref } from 'vue'
 import { createI18n } from 'vue-i18n'
 import { describe, expect, it, vi } from 'vitest'
 import CacheExtraCost from './CacheExtraCost.vue'
@@ -49,12 +49,16 @@ describe('cache usage costs', () => {
       items: [{ id: 2, created_at: '2026-12-14T01:05:00Z', cache_shortfall_tokens: 2300, cache_extra_cost: .00414 }],
       page: 1, page_size: 20, total: 1,
     } })
-    const wrapper = mount(CacheTodaySummary, { props: { admin: true, refresh: 0 }, global: { plugins: [i18n()] } })
+    const wrapper = mount(CacheTodaySummary, {
+      props: { admin: true, refresh: 0 },
+      slots: { 'page-counts': () => h(CachePageCounts, { modelValue: null, rows: [{ cache_drop: {} as CacheDrop }] }) },
+      global: { plugins: [i18n()] },
+    })
     await flushPromises()
-    expect(wrapper.get('button').text()).toBe('+$0.38')
+    expect(wrapper.get('section > div').findAll('button').map(button => button.text())).toEqual(['+$0.38', '异常 0', '掉缓存 1'])
     await wrapper.get('button').trigger('click')
     expect(wrapper.get('summary').text()).toContain('浮生')
-    await wrapper.findAll('button')[1].trigger('click')
+    await wrapper.get('details button').trigger('click')
     await flushPromises()
     expect(get).toHaveBeenLastCalledWith('/admin/usage/cache-today', expect.objectContaining({
       params: { account_id: 7, model: 'gpt', page: 1, page_size: 20 },

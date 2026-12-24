@@ -54,6 +54,7 @@ func TestPersonalUsageRows(t *testing.T) {
 	before := service.UsageLog{ID: 10, UserID: 42, SessionID: &id, AccountID: 1, Model: "gpt", InputTokens: 10, CacheReadTokens: 90, DurationMs: &duration, CreatedAt: time.Now().Add(-time.Minute)}
 	after := before
 	after.ID, after.CreatedAt, after.InputTokens, after.CacheReadTokens = 11, before.CreatedAt.Add(time.Minute), 40, 60
+	after.InputCost, after.CacheReadCost, after.TotalCost = .04, .006, .046
 	repo := &personalUsageRepo{rows: []service.UsageLog{before, after}}
 	h := NewUsageHandler(service.NewUsageService(repo, nil, nil, nil), nil, nil, nil, nil)
 	for _, role := range []string{service.RoleAdmin, service.RoleUser} {
@@ -72,15 +73,19 @@ func TestPersonalUsageRows(t *testing.T) {
 			require.Equal(t, "Local title", rows[0].SessionName)
 			require.NotNil(t, rows[0].UpstreamEstimate)
 			require.Equal(t, "0.01", *rows[0].UpstreamEstimate.Amount)
+			require.NotNil(t, rows[0].CacheExtraCost)
+			require.InDelta(t, .027, *rows[0].CacheExtraCost, 1e-10)
 		} else {
 			require.Empty(t, rows[0].SessionName)
 			require.Nil(t, rows[0].UpstreamEstimate)
+			require.Nil(t, rows[0].CacheExtraCost)
 		}
 		encoded, err := json.Marshal(rows[0])
 		require.NoError(t, err)
 		require.NotContains(t, string(encoded), "upstream_model")
 		if role != service.RoleAdmin {
 			require.NotContains(t, string(encoded), "upstream_estimate")
+			require.NotContains(t, string(encoded), "cache_extra_cost")
 		}
 	}
 	require.Equal(t, 1, repo.estimateCalls)
