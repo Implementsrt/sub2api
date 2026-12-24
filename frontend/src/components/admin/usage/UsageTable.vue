@@ -248,6 +248,7 @@
             <div v-if="showAccountBilling && (row.account_rate_multiplier != null || accountBilling(row).actual !== null)" class="mt-0.5 text-[11px] text-orange-500 dark:text-orange-400">
               A ${{ accountBilled(row).toFixed(6) }}
             </div>
+            <slot name="cache-extra-cost" :row="row" />
           </div>
         </template>
 

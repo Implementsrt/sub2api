@@ -124,9 +124,10 @@
         </UsageFilters>
 
         <div v-show="activeTab === 'usage'" class="overflow-hidden rounded-b-2xl">
+          <CacheTodaySummary admin :refresh="cacheTodayRefresh" />
           <UsageTable
             flat
-            :data="usageLogs"
+            :data="visibleCacheRows"
             :loading="loading"
             :columns="visibleColumns"
             :server-side-sort="true"
@@ -141,7 +142,9 @@
               <SessionNameCell :row="row" @search="filters.session_search = $event; applyFilters()" />
             </template>
             <template #cell-cache_hit_rate="{ row }"><CacheHitRateCell :row="row" /></template>
+            <template #cache-extra-cost="{ row }"><CacheExtraCost :amount="row.cache_extra_cost" /></template>
           </UsageTable>
+          <CachePageCounts v-model="cachePageFilter" :rows="usageLogs" />
           <Pagination
             v-if="pagination.total > 0"
             :page="pagination.page"
@@ -214,6 +217,10 @@ import AppLayout from '@/components/layout/AppLayout.vue'; import Pagination fro
 import UsageStatsCards from '@/components/admin/usage/UsageStatsCards.vue'; import UsageFilters from '@/components/admin/usage/UsageFilters.vue'
 import UsageTable from '@/components/admin/usage/UsageTable.vue'; import UsageExportProgress from '@/components/admin/usage/UsageExportProgress.vue'
 import CacheHitRateCell from '@/extensions/personalUsage/CacheHitRateCell.vue'
+import CacheExtraCost from '@/extensions/personalUsage/CacheExtraCost.vue'
+import CachePageCounts from '@/extensions/personalUsage/CachePageCounts.vue'
+import CacheTodaySummary from '@/extensions/personalUsage/CacheTodaySummary.vue'
+import { useCachePageFilter } from '@/extensions/personalUsage/cacheUsage'
 import SessionNameCell from '@/extensions/personalUsage/SessionNameCell.vue'
 import UsageTimeCell from '@/extensions/personalUsage/UsageTimeCell.vue'
 import UsageTimeToggle from '@/extensions/personalUsage/UsageTimeToggle.vue'
@@ -237,6 +244,8 @@ type EndpointSource = 'inbound' | 'upstream' | 'path'
 type ModelDistributionSource = 'requested' | 'upstream' | 'mapping'
 const route = useRoute()
 const usageStats = ref<AdminUsageStatsResponse | null>(null); const usageLogs = ref<PersonalAdminUsageLog[]>([]); const loading = ref(false); const exporting = ref(false)
+const { cachePageFilter, visibleCacheRows } = useCachePageFilter(usageLogs)
+const cacheTodayRefresh = ref(0)
 const trendData = ref<TrendDataPoint[]>([]); const requestedModelStats = ref<ModelStat[]>([]); const upstreamModelStats = ref<ModelStat[]>([]); const mappingModelStats = ref<ModelStat[]>([]); const groupStats = ref<GroupStat[]>([]); const chartsLoading = ref(false); const modelStatsLoading = ref(false); const granularity = ref<'day' | 'hour'>('hour')
 const modelDistributionMetric = ref<DistributionMetric>('tokens')
 const modelDistributionSource = ref<ModelDistributionSource>('requested')
@@ -557,6 +566,7 @@ const applyFilters = () => {
   }
 }
 const refreshData = () => {
+  cacheTodayRefresh.value++
   invalidateModelStatsCache()
   loadLogs()
   loadStats(true)

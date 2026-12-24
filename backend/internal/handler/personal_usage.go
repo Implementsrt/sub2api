@@ -5,8 +5,10 @@ import (
 	"os"
 	"time"
 
+	"github.com/Wei-Shaw/sub2api/internal/handler/cacheusage"
 	"github.com/Wei-Shaw/sub2api/internal/handler/dto"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/personalusage"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/response"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/upstreampricing"
 	"github.com/Wei-Shaw/sub2api/internal/server/middleware"
 	"github.com/Wei-Shaw/sub2api/internal/service"
@@ -14,6 +16,15 @@ import (
 )
 
 var personalUsageTitles = personalusage.NewTitleResolver()
+
+func (h *UsageHandler) CacheToday(c *gin.Context) {
+	subject, ok := middleware.GetAuthSubjectFromContext(c)
+	if !ok || subject.UserID <= 0 {
+		response.Unauthorized(c, "User not authenticated")
+		return
+	}
+	cacheusage.Today(c, h.usageService, subject.UserID, nil)
+}
 
 // Embedding the upstream DTO keeps the fork additions out of generated models
 // and shared admin/public-key responses.

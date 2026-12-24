@@ -5,9 +5,11 @@ import (
 	"os"
 	"time"
 
+	"github.com/Wei-Shaw/sub2api/internal/handler/cacheusage"
 	"github.com/Wei-Shaw/sub2api/internal/handler/dto"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/adminaccess"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/personalusage"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/response"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/upstreampricing"
 	"github.com/Wei-Shaw/sub2api/internal/server/middleware"
 	"github.com/Wei-Shaw/sub2api/internal/service"
@@ -15,6 +17,14 @@ import (
 )
 
 var adminUsageTitles = personalusage.NewTitleResolver()
+
+func (h *UsageHandler) CacheToday(c *gin.Context) {
+	if adminaccess.RestrictedFromContext(c.Request.Context()) != nil {
+		response.Forbidden(c, "Cache usage report requires full admin access")
+		return
+	}
+	cacheusage.Today(c, h.usageService, 0, h.adminService.GetAccountsByIDs)
+}
 
 func (h *UsageHandler) upstreamPricingRows(c *gin.Context, records []service.UsageLog) any {
 	if adminaccess.RestrictedFromContext(c.Request.Context()) != nil {

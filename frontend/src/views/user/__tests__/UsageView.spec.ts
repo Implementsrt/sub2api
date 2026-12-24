@@ -8,6 +8,8 @@ import Select, { type SelectOption } from '@/components/common/Select.vue'
 import DateRangePicker from '@/components/common/DateRangePicker.vue'
 import UsageTable from '@/components/admin/usage/UsageTable.vue'
 
+vi.mock('@/extensions/personalUsage/CacheTodaySummary.vue', () => ({ default: { render: () => null } }))
+
 const pricingAuth = vi.hoisted(() => ({ isAdmin: false }))
 vi.mock('@/stores/auth', () => ({ useAuthStore: () => pricingAuth }))
 

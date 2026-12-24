@@ -187,8 +187,9 @@
       </div>
 
       <template v-if="activeTab === 'usage'">
+        <CacheTodaySummary :refresh="cacheTodayRefresh" />
         <UsageTable
-          :data="usageLogs"
+          :data="visibleCacheRows"
           :loading="loading"
           :columns="visibleColumns"
           :server-side-sort="true"
@@ -204,8 +205,10 @@
             <SessionNameCell :row="row" @search="filters.session_search = $event; applyFilters()" />
           </template>
           <template #cell-cache_hit_rate="{ row }"><CacheHitRateCell :row="row" /></template>
+          <template #cache-extra-cost="{ row }"><CacheExtraCost :amount="row.cache_extra_cost" /></template>
         </UsageTable>
 
+        <CachePageCounts v-model="cachePageFilter" :rows="usageLogs" />
         <Pagination
           v-if="pagination.total > 0"
           :page="pagination.page"
@@ -248,6 +251,10 @@ import DateRangePicker from '@/components/common/DateRangePicker.vue'
 import UsageStatsCards from '@/components/admin/usage/UsageStatsCards.vue'
 import UsageTable from '@/components/admin/usage/UsageTable.vue'
 import CacheHitRateCell from '@/extensions/personalUsage/CacheHitRateCell.vue'
+import CacheExtraCost from '@/extensions/personalUsage/CacheExtraCost.vue'
+import CachePageCounts from '@/extensions/personalUsage/CachePageCounts.vue'
+import CacheTodaySummary from '@/extensions/personalUsage/CacheTodaySummary.vue'
+import { useCachePageFilter } from '@/extensions/personalUsage/cacheUsage'
 import SessionNameCell from '@/extensions/personalUsage/SessionNameCell.vue'
 import UsageTimeCell from '@/extensions/personalUsage/UsageTimeCell.vue'
 import UsageTimeToggle from '@/extensions/personalUsage/UsageTimeToggle.vue'
@@ -286,6 +293,8 @@ type EndpointSource = 'inbound' | 'upstream' | 'path'
 const usageStats = ref<UsageStatsResponse | null>(null)
 const personalLabels = usePersonalUsageLabels()
 const usageLogs = ref<PersonalUsageLog[]>([])
+const { cachePageFilter, visibleCacheRows } = useCachePageFilter(usageLogs)
+const cacheTodayRefresh = ref(0)
 const trendData = ref<TrendDataPoint[]>([])
 const requestedModelStats = ref<ModelStat[]>([])
 const groupStats = ref<GroupStat[]>([])
@@ -574,6 +583,7 @@ const applyFilters = () => {
 }
 
 const refreshData = () => {
+  cacheTodayRefresh.value++
   void loadLogs()
   void loadStats()
   void loadModelStats()

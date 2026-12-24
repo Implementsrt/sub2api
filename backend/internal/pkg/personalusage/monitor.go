@@ -42,6 +42,8 @@ type CacheDrop struct {
 type CacheAlert struct {
 	CacheDrop            *CacheDrop `json:"cache_drop,omitempty"`
 	CacheShortfallTokens int64      `json:"cache_shortfall_tokens,omitempty"`
+	CacheExtraCost       *float64   `json:"cache_extra_cost,omitempty"`
+	PreviousUsageID      int64      `json:"-"`
 }
 
 func inputUsage(r Observation) (int64, float64, bool) {
@@ -96,9 +98,12 @@ func Detect(rows []Observation) map[int64]CacheAlert {
 				if oldOK && newOK && ended && gap > 0 && gap <= MaxGap {
 					drop := (oldRate - newRate) * 100
 					if drop >= DropThresholdPoints-1e-9 && current.CacheReadTokens < previous.CacheReadTokens {
-						result[current.ID] = CacheAlert{CacheDrop: &CacheDrop{previous.ID, previous.CreatedAt, gap.Seconds(), oldRate, newRate, math.Round(drop*100) / 100, DropThresholdPoints, before, after}}
+						result[current.ID] = CacheAlert{
+							CacheDrop:       &CacheDrop{previous.ID, previous.CreatedAt, gap.Seconds(), oldRate, newRate, math.Round(drop*100) / 100, DropThresholdPoints, before, after},
+							PreviousUsageID: previous.ID,
+						}
 					} else if shortfall := before - int64(current.CacheReadTokens); shortfall > cacheShortfallTolerance {
-						result[current.ID] = CacheAlert{CacheShortfallTokens: shortfall}
+						result[current.ID] = CacheAlert{CacheShortfallTokens: shortfall, PreviousUsageID: previous.ID}
 					}
 				}
 			}

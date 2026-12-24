@@ -4,9 +4,24 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/service"
 )
+
+func (r *usageLogRepository) ListPersonalUsageDay(ctx context.Context, userID int64, start, end time.Time) ([]service.UsageLog, error) {
+	args := []any{start, end}
+	where := ""
+	if userID > 0 {
+		args = append(args, userID)
+		where = " AND user_id = $3"
+	}
+	return r.queryUsageLogs(ctx, "SELECT "+usageLogSelectColumns+`
+		FROM usage_logs WHERE created_at >= $1 AND created_at < $2`+where+`
+		AND EXISTS (SELECT 1 FROM fork_usage_execution_identity i
+			WHERE i.usage_id = usage_logs.id AND i.user_id = usage_logs.user_id AND i.scope_key <> '')
+		ORDER BY created_at DESC, id DESC`, args...)
+}
 
 // ListPersonalUsageContext looks across pages/filters, but never across users.
 // Equal-time batches on either side are retained so Detect can reject ambiguous

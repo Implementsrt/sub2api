@@ -13,7 +13,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { usePersonalUsageLabels, type PersonalUsageLog } from './index'
-const props = defineProps<{ row: PersonalUsageLog }>()
+const props = defineProps<{ row: Pick<PersonalUsageLog, 'session_id' | 'cache_monitoring_status' | 'cache_drop' | 'cache_shortfall_tokens'> }>()
 const labels = usePersonalUsageLabels()
 const evidence = computed(() => {
   const alert = props.row.cache_drop

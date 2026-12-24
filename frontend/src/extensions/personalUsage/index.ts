@@ -14,7 +14,13 @@ export interface CacheDrop {
   current_input_total: number
 }
 
-export interface PersonalUsageLog extends UsageLog {
+export interface CacheAlertFields {
+  cache_drop?: CacheDrop | null
+  cache_shortfall_tokens?: number
+  cache_extra_cost?: number | null
+}
+
+export interface PersonalUsageLog extends UsageLog, CacheAlertFields {
   session_name?: string
   session_identity?: {
     thread_id?: string
@@ -23,12 +29,15 @@ export interface PersonalUsageLog extends UsageLog {
     subagent?: string
     match: 'thread' | 'session_only' | 'unresolved' | 'related_session'
   }
-  cache_drop?: CacheDrop | null
-  cache_shortfall_tokens?: number
   cache_monitoring_status?: 'ready' | 'unavailable' | 'identity_missing' | 'not_comparable'
 }
 
 export type PersonalAdminUsageLog = AdminUsageLog & PersonalUsageLog
+
+export function formatCacheExtraCost(amount: number, decimals = 4): string {
+  const precision = amount > 0 ? Math.min(8, Math.max(decimals, Math.ceil(-Math.log10(amount)))) : decimals
+  return `+$${amount.toFixed(precision)}`
+}
 
 type CacheTokens = Pick<UsageLog, 'input_tokens' | 'cache_read_tokens' | 'cache_creation_tokens'>
 
@@ -61,6 +70,8 @@ const messages = {
     system: '系统', moreMenus: '更多菜单', sessionName: '会话名称', cacheHitRate: '缓存命中率', cacheMonitoring: '掉缓存监测',
     noTitle: '本机未找到会话名称', formula: '缓存读取 ÷（普通输入 + 缓存读取 + 缓存写入）',
     cacheDrop: '掉缓存', cacheAnomaly: '异常', noSession: '无会话 ID', unavailable: '暂不可用',
+    cachePage: '本页', cacheToday: '今日缓存', cacheUnpriced: '{count} 条未估价',
+    cacheCost: '缓存额外费用（估算）', cacheNoDetails: '暂无记录', cacheLoading: '加载中…',
     noDrop: '未检出',
     subagent: '子代理', guardian: 'Guardian 审核', memory: '记忆整理', threadMissing: '线程未记录',
     exactThread: '按客户端执行线程匹配本机最新名称',
@@ -77,6 +88,8 @@ const messages = {
     system: 'System', moreMenus: 'More menus', sessionName: 'Session name', cacheHitRate: 'Cache hit rate', cacheMonitoring: 'Cache drop monitoring',
     noTitle: 'No local session title found', formula: 'Cache read ÷ (uncached input + cache read + cache write)',
     cacheDrop: 'Cache drop', cacheAnomaly: 'Anomaly', noSession: 'No session ID', unavailable: 'Unavailable', noDrop: 'Not detected',
+    cachePage: 'This page', cacheToday: 'Cache today', cacheUnpriced: '{count} unpriced',
+    cacheCost: 'Estimated extra cache cost', cacheNoDetails: 'No records', cacheLoading: 'Loading…',
     subagent: 'Subagent', guardian: 'Guardian review', memory: 'Memory', threadMissing: 'Thread not recorded',
     exactThread: 'Latest local name matched by client execution thread',
     toolCall: 'Tool call',

@@ -31,7 +31,19 @@ func (s *UsageService) PersonalUsageCacheAlerts(ctx context.Context, userID int6
 	if err != nil {
 		return nil, err
 	}
+	return detectPersonalUsageCacheAlerts(rows, identities), nil
+}
+
+func personalUsageUpstreamModel(row UsageLog) string {
+	if row.UpstreamModel != nil && strings.TrimSpace(*row.UpstreamModel) != "" {
+		return strings.TrimSpace(*row.UpstreamModel)
+	}
+	return row.Model
+}
+
+func detectPersonalUsageCacheAlerts(rows []UsageLog, identities map[int64]*personalusage.Identity) map[int64]personalusage.CacheAlert {
 	observations := make([]personalusage.Observation, 0, len(rows))
+	byID := make(map[int64]*UsageLog, len(rows))
 	for _, row := range rows {
 		identity := identities[row.ID]
 		session := identity.Scope()
@@ -45,17 +57,21 @@ func (s *UsageService) PersonalUsageCacheAlerts(ctx context.Context, userID int6
 		}
 		// Compare the actual upstream model when mapped, falling back to the
 		// recorded model for historical/native rows.
-		model := row.Model
-		if row.UpstreamModel != nil && strings.TrimSpace(*row.UpstreamModel) != "" {
-			model = strings.TrimSpace(*row.UpstreamModel)
-		}
 		compact := row.NativeCompactionV2 || (identity != nil && identity.Kind == "compaction") || (row.InboundEndpoint != nil && strings.HasSuffix(*row.InboundEndpoint, "/responses/compact"))
 		observations = append(observations, personalusage.Observation{
 			ID: row.ID, UserID: row.UserID, SessionID: session, AccountID: row.AccountID,
-			Model: model, CreatedAt: row.CreatedAt, DurationMs: row.DurationMs,
+			Model: personalUsageUpstreamModel(row), CreatedAt: row.CreatedAt, DurationMs: row.DurationMs,
 			InputTokens: row.InputTokens, CacheReadTokens: row.CacheReadTokens,
 			CacheCreationTokens: row.CacheCreationTokens, Compaction: compact,
 		})
 	}
-	return personalusage.Detect(observations), nil
+	for i := range rows {
+		byID[rows[i].ID] = &rows[i]
+	}
+	alerts := personalusage.Detect(observations)
+	for id, alert := range alerts {
+		alert.CacheExtraCost = personalUsageCacheExtraCost(byID[id], byID[alert.PreviousUsageID], alert)
+		alerts[id] = alert
+	}
+	return alerts
 }

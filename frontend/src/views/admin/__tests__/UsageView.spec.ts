@@ -5,6 +5,8 @@ import { useUsageHeaderRefresh } from '@/extensions/personalUsage/headerRefresh'
 
 import UsageView from '../UsageView.vue'
 
+vi.mock('@/extensions/personalUsage/CacheTodaySummary.vue', () => ({ default: { render: () => null } }))
+
 const { list, exportList, getStats, getSnapshotV2, getById, getModelStats, listErrorLogs, routeQuery, aoaToSheet, sheetAddAoa, saveAs, xlsxWrite } = vi.hoisted(() => {
   vi.stubGlobal('localStorage', {
     getItem: vi.fn(() => null),
