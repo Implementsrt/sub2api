@@ -15,9 +15,9 @@ type personalUsageContextReader interface {
 	ListPersonalUsageContext(context.Context, int64, []UsageLog) ([]UsageLog, error)
 }
 
-func (s *UsageService) PersonalUsageDrops(ctx context.Context, userID int64, records []UsageLog) (map[int64]*personalusage.CacheDrop, error) {
+func (s *UsageService) PersonalUsageCacheAlerts(ctx context.Context, userID int64, records []UsageLog) (map[int64]personalusage.CacheAlert, error) {
 	if len(records) == 0 {
-		return map[int64]*personalusage.CacheDrop{}, nil
+		return map[int64]personalusage.CacheAlert{}, nil
 	}
 	reader, ok := s.usageRepo.(personalUsageContextReader)
 	if !ok {
@@ -39,7 +39,7 @@ func (s *UsageService) PersonalUsageDrops(ctx context.Context, userID int64, rec
 			session = strconv.FormatInt(row.APIKeyID, 10) + ":" + session
 		}
 		// Guardian requests often lack a stable independent thread. They are
-		// displayed but never participate in cache-drop comparisons.
+		// displayed but never participate in cache comparisons.
 		if IsPersonalUsageTool(row, identity) || (identity != nil && strings.EqualFold(identity.Subagent, "guardian")) {
 			session = ""
 		}

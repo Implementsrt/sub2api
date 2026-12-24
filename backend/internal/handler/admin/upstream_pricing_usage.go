@@ -32,18 +32,18 @@ func (h *UsageHandler) upstreamPricingRows(c *gin.Context, records []service.Usa
 	for _, record := range records {
 		byUser[record.UserID] = append(byUser[record.UserID], record)
 	}
-	drops := make(map[int64]*personalusage.CacheDrop)
+	alerts := make(map[int64]personalusage.CacheAlert)
 	statuses := make(map[int64]string)
-	dropCtx, dropCancel := context.WithTimeout(c.Request.Context(), 2*time.Second)
-	defer dropCancel()
+	alertCtx, alertCancel := context.WithTimeout(c.Request.Context(), 2*time.Second)
+	defer alertCancel()
 	for userID, rows := range byUser {
-		userDrops, err := h.usageService.PersonalUsageDrops(dropCtx, userID, rows)
+		userAlerts, err := h.usageService.PersonalUsageCacheAlerts(alertCtx, userID, rows)
 		statuses[userID] = "ready"
 		if err != nil || identityErr != nil {
 			statuses[userID] = "unavailable"
 		}
-		for id, drop := range userDrops {
-			drops[id] = drop
+		for id, alert := range userAlerts {
+			alerts[id] = alert
 		}
 	}
 	// Local names belong to the operator; other users' session IDs do not
@@ -63,16 +63,16 @@ func (h *UsageHandler) upstreamPricingRows(c *gin.Context, records []service.Usa
 	}
 	type row struct {
 		dto.AdminUsageLog
+		personalusage.CacheAlert
 		SessionIdentity       personalusage.IdentityDisplay `json:"session_identity"`
 		SessionName           string                        `json:"session_name,omitempty"`
-		CacheDrop             *personalusage.CacheDrop      `json:"cache_drop,omitempty"`
 		CacheMonitoringStatus string                        `json:"cache_monitoring_status"`
 		UpstreamEstimate      *upstreampricing.Estimate     `json:"upstream_estimate,omitempty"`
 	}
 	out := make([]row, 0, len(records))
 	for i := range records {
 		record := &records[i]
-		item := row{AdminUsageLog: *dto.UsageLogFromServiceAdmin(record), CacheDrop: drops[record.ID], CacheMonitoringStatus: statuses[record.UserID], UpstreamEstimate: estimates[record.ID]}
+		item := row{AdminUsageLog: *dto.UsageLogFromServiceAdmin(record), CacheAlert: alerts[record.ID], CacheMonitoringStatus: statuses[record.UserID], UpstreamEstimate: estimates[record.ID]}
 		var info personalusage.SessionInfo
 		if authenticated && record.UserID == subject.UserID {
 			info = titles[service.PersonalUsageTitleID(*record, identities[record.ID])]
@@ -81,10 +81,10 @@ func (h *UsageHandler) upstreamPricingRows(c *gin.Context, records []service.Usa
 		item.SessionIdentity = service.PersonalUsageDisplayIdentity(*record, identities[record.ID], info)
 		item.CacheMonitoringStatus = service.PersonalUsageMonitoringStatus(*record, identities[record.ID], statuses[record.UserID])
 		if service.IsPersonalUsageTool(*record, identities[record.ID]) {
-			item.CacheDrop = nil
+			item.CacheAlert = personalusage.CacheAlert{}
 		}
 		if item.SessionIdentity.Subagent == "guardian" {
-			item.CacheDrop = nil
+			item.CacheAlert = personalusage.CacheAlert{}
 			item.CacheMonitoringStatus = "not_comparable"
 		}
 		out = append(out, item)

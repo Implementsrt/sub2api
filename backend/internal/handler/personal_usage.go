@@ -19,9 +19,9 @@ var personalUsageTitles = personalusage.NewTitleResolver()
 // and shared admin/public-key responses.
 type personalUsageRow struct {
 	dto.UsageLog
+	personalusage.CacheAlert
 	SessionIdentity       personalusage.IdentityDisplay `json:"session_identity"`
 	SessionName           string                        `json:"session_name,omitempty"`
-	CacheDrop             *personalusage.CacheDrop      `json:"cache_drop,omitempty"`
 	CacheMonitoringStatus string                        `json:"cache_monitoring_status"`
 	UpstreamEstimate      *upstreampricing.Estimate     `json:"upstream_estimate,omitempty"`
 }
@@ -29,7 +29,7 @@ type personalUsageRow struct {
 func (h *UsageHandler) personalUsageRows(c *gin.Context, records []service.UsageLog) []personalUsageRow {
 	subject, _ := middleware.GetAuthSubjectFromContext(c)
 	ctx, cancel := context.WithTimeout(c.Request.Context(), 2*time.Second)
-	drops, err := h.usageService.PersonalUsageDrops(ctx, subject.UserID, records)
+	alerts, err := h.usageService.PersonalUsageCacheAlerts(ctx, subject.UserID, records)
 	cancel()
 	status := "ready"
 	if err != nil {
@@ -63,17 +63,17 @@ func (h *UsageHandler) personalUsageRows(c *gin.Context, records []service.Usage
 	baseRows := h.userUsageLogs(c, records)
 	out := make([]personalUsageRow, 0, len(records))
 	for i := range records {
-		row := personalUsageRow{UsageLog: baseRows[i], CacheDrop: drops[records[i].ID], CacheMonitoringStatus: status}
+		row := personalUsageRow{UsageLog: baseRows[i], CacheAlert: alerts[records[i].ID], CacheMonitoringStatus: status}
 		row.UpstreamEstimate = estimates[records[i].ID]
 		info := titles[service.PersonalUsageTitleID(records[i], identities[records[i].ID])]
 		row.SessionName = info.Name
 		row.SessionIdentity = service.PersonalUsageDisplayIdentity(records[i], identities[records[i].ID], info)
 		row.CacheMonitoringStatus = service.PersonalUsageMonitoringStatus(records[i], identities[records[i].ID], status)
 		if service.IsPersonalUsageTool(records[i], identities[records[i].ID]) {
-			row.CacheDrop = nil
+			row.CacheAlert = personalusage.CacheAlert{}
 		}
 		if row.SessionIdentity.Subagent == "guardian" {
-			row.CacheDrop = nil
+			row.CacheAlert = personalusage.CacheAlert{}
 			row.CacheMonitoringStatus = "not_comparable"
 		}
 		out = append(out, row)

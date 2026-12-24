@@ -40,15 +40,25 @@ describe('personal usage cache rate', () => {
 })
 
 describe('cache monitoring cell', () => {
+  it.each([[2300, '-2.3k·异常'], [5000, '-5k·异常']])('shows the actual shortfall of %s tokens', (tokens, label) => {
+    const wrapper = mount(CacheHitRateCell, {
+      props: { row: { ...row(98), cache_shortfall_tokens: tokens } as PersonalUsageLog },
+      global: { plugins: [i18n()] },
+    })
+    expect(wrapper.text()).toContain('98.00%')
+    expect(wrapper.text()).toContain(label)
+  })
+
   it('shows evidence for a detected cache drop', () => {
     const wrapper = mount(CacheHitRateCell, {
-      props: { row: { ...row(70), session_id: 'session', cache_monitoring_status: 'ready', cache_drop: {
+      props: { row: { ...row(70), session_id: 'session', cache_monitoring_status: 'ready', cache_shortfall_tokens: 2300, cache_drop: {
         previous_usage_id: 10, previous_created_at: '2026-11-11T10:00:00Z', gap_seconds: 30,
         previous_hit_rate: .98, current_hit_rate: .7, drop_points: 28,
         threshold_points: 20, previous_input_total: 100, current_input_total: 100,
       } } as PersonalUsageLog }, global: { plugins: [i18n()] },
     })
     expect(wrapper.text()).toContain('70.00%')
+    expect(wrapper.text()).not.toContain('异常')
     const badge = wrapper.get('[data-testid="cache-drop-alert"]')
     expect(badge.text()).toBe('掉缓存')
     expect(badge.classes()).toContain('text-red-800')

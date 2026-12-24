@@ -118,9 +118,9 @@ func TestPersonalUsageExecutionIsolation(t *testing.T) {
 				b.APIKeyID++
 			}
 			r := &executionUsageRepo{rows: []UsageLog{a, b}, identities: map[int64]*personalusage.Identity{1: tc.before, 2: tc.after}}
-			drops, err := NewUsageService(r, nil, nil, nil).PersonalUsageDrops(context.Background(), 42, []UsageLog{b})
+			alerts, err := NewUsageService(r, nil, nil, nil).PersonalUsageCacheAlerts(context.Background(), 42, []UsageLog{b})
 			require.NoError(t, err)
-			require.Equal(t, tc.drop, drops[2] != nil)
+			require.Equal(t, tc.drop, alerts[2].CacheDrop != nil)
 		})
 	}
 }

@@ -81,12 +81,20 @@ func TestAdminPersonalUsageRows(t *testing.T) {
 	require.NotContains(t, rows[1], "cache_drop")
 	require.NoError(t, os.WriteFile(path, []byte(`{"id":"`+id+`","thread_name":"Renamed"}`), 0600))
 	require.Equal(t, "Renamed", decode()[0]["session_name"])
+	before.InputTokens, before.CacheReadTokens = 5000, 95000
+	after.InputTokens, after.CacheReadTokens = 3300, 97700
+	repo.rows[42] = []service.UsageLog{before, after}
+	rows = decode()
+	require.Equal(t, float64(2300), rows[0]["cache_shortfall_tokens"])
+	require.NotContains(t, rows[0], "cache_drop")
+	require.NotContains(t, rows[1], "cache_shortfall_tokens")
 	endpoint := "/v1/alpha/search"
 	after.InboundEndpoint = &endpoint
 	rows = decode()
 	require.Equal(t, "Renamed", rows[0]["session_name"])
 	require.Equal(t, "not_comparable", rows[0]["cache_monitoring_status"])
 	require.NotContains(t, rows[0], "cache_drop")
+	require.NotContains(t, rows[0], "cache_shortfall_tokens")
 	require.Equal(t, "tool", rows[0]["session_identity"].(map[string]any)["kind"])
 	after.InboundEndpoint = nil
 	repo.fail = true
@@ -105,7 +113,7 @@ func TestAdminPersonalUsageRestrictedResponse(t *testing.T) {
 	h := &UsageHandler{}
 	body, err := json.Marshal(h.upstreamPricingRows(c, []service.UsageLog{{ID: 1}}))
 	require.NoError(t, err)
-	for _, field := range []string{"session_name", "cache_drop", "cache_monitoring_status", "upstream_estimate"} {
+	for _, field := range []string{"session_name", "cache_drop", "cache_shortfall_tokens", "cache_monitoring_status", "upstream_estimate"} {
 		require.NotContains(t, string(body), field)
 	}
 }

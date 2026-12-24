@@ -10,6 +10,7 @@ import (
 
 const MaxGap = 5 * time.Minute
 const DropThresholdPoints = 20.0
+const cacheShortfallTolerance = 1000
 
 // Observation contains response usage only; no request content or credentials.
 type Observation struct {
@@ -38,6 +39,11 @@ type CacheDrop struct {
 	CurrentInputTotal  int64     `json:"current_input_total"`
 }
 
+type CacheAlert struct {
+	CacheDrop            *CacheDrop `json:"cache_drop,omitempty"`
+	CacheShortfallTokens int64      `json:"cache_shortfall_tokens,omitempty"`
+}
+
 func inputUsage(r Observation) (int64, float64, bool) {
 	if r.InputTokens < 0 || r.CacheReadTokens < 0 || r.CacheCreationTokens < 0 {
 		return 0, 0, false
@@ -52,7 +58,7 @@ func inputUsage(r Observation) (int64, float64, bool) {
 
 // Detect requires an unambiguous, non-overlapping predecessor in the same
 // session. Callers supply neighbors from storage, independent of UI filters.
-func Detect(rows []Observation) map[int64]*CacheDrop {
+func Detect(rows []Observation) map[int64]CacheAlert {
 	type identity struct {
 		user    int64
 		session string
@@ -64,7 +70,7 @@ func Detect(rows []Observation) map[int64]*CacheDrop {
 			sessions[key] = append(sessions[key], row)
 		}
 	}
-	result := make(map[int64]*CacheDrop)
+	result := make(map[int64]CacheAlert)
 	for _, calls := range sessions {
 		sort.Slice(calls, func(i, j int) bool { return calls[i].CreatedAt.Before(calls[j].CreatedAt) })
 		var previous *Observation
@@ -87,9 +93,13 @@ func Detect(rows []Observation) map[int64]*CacheDrop {
 				// the current start by subtracting its duration, and compare it
 				// with the previous completion; do not add duration twice.
 				ended := previous.DurationMs != nil && *previous.DurationMs >= 0 && current.DurationMs != nil && *current.DurationMs >= 0 && !previous.CreatedAt.After(current.CreatedAt.Add(-time.Duration(*current.DurationMs)*time.Millisecond))
-				drop := (oldRate - newRate) * 100
-				if oldOK && newOK && ended && gap > 0 && gap <= MaxGap && drop >= DropThresholdPoints-1e-9 && current.CacheReadTokens < previous.CacheReadTokens {
-					result[current.ID] = &CacheDrop{previous.ID, previous.CreatedAt, gap.Seconds(), oldRate, newRate, math.Round(drop*100) / 100, DropThresholdPoints, before, after}
+				if oldOK && newOK && ended && gap > 0 && gap <= MaxGap {
+					drop := (oldRate - newRate) * 100
+					if drop >= DropThresholdPoints-1e-9 && current.CacheReadTokens < previous.CacheReadTokens {
+						result[current.ID] = CacheAlert{CacheDrop: &CacheDrop{previous.ID, previous.CreatedAt, gap.Seconds(), oldRate, newRate, math.Round(drop*100) / 100, DropThresholdPoints, before, after}}
+					} else if shortfall := before - int64(current.CacheReadTokens); shortfall > cacheShortfallTolerance {
+						result[current.ID] = CacheAlert{CacheShortfallTokens: shortfall}
+					}
 				}
 			}
 			previous = current

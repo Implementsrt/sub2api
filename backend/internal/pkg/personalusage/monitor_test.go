@@ -42,7 +42,7 @@ func TestDetect(t *testing.T) {
 			a, b := base, current
 			test.change(&a, &b)
 			// Sorting the input must not affect detection (the UI can sort freely).
-			alert := Detect([]Observation{b, a})[b.ID]
+			alert := Detect([]Observation{b, a})[b.ID].CacheDrop
 			if (alert != nil) != test.want {
 				t.Fatalf("alert=%v, want=%v", alert, test.want)
 			}
@@ -54,13 +54,41 @@ func TestDetect(t *testing.T) {
 	for _, tiedAt := range []time.Time{start, current.CreatedAt} {
 		tied := base
 		tied.ID, tied.CreatedAt = 3, tiedAt
-		if alert := Detect([]Observation{base, current, tied})[current.ID]; alert != nil {
+		if _, ok := Detect([]Observation{base, current, tied})[current.ID]; ok {
 			t.Fatal("equal-time batch must not be compared")
 		}
 	}
 	intervening := base
 	intervening.ID, intervening.CreatedAt, intervening.Model = 3, start.Add(30*time.Second), "other"
-	if Detect([]Observation{base, current, intervening})[current.ID] != nil {
+	if _, ok := Detect([]Observation{base, current, intervening})[current.ID]; ok {
 		t.Fatal("must not skip an intervening request")
+	}
+}
+
+func TestDetectCacheShortfall(t *testing.T) {
+	duration := 1000
+	previous := Observation{ID: 1, UserID: 1, SessionID: "session", AccountID: 7, Model: "gpt", CreatedAt: time.Now(), DurationMs: &duration, InputTokens: 4000, CacheReadTokens: 95000, CacheCreationTokens: 1000}
+	current := previous
+	current.ID, current.CreatedAt, current.CacheCreationTokens = 2, previous.CreatedAt.Add(time.Minute), 0
+	for _, tc := range []struct {
+		name      string
+		cacheRead int
+		shortfall int64
+		cacheDrop bool
+	}{
+		{"cache grows but falls short", 97700, 2300, false},
+		{"cache stays flat", 95000, 5000, false},
+		{"one token outside tolerance", 98999, 1001, false},
+		{"within tolerance", 99000, 0, false},
+		{"cache drop takes precedence", 70000, 0, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			row := current
+			row.CacheReadTokens, row.InputTokens = tc.cacheRead, 101000-tc.cacheRead
+			alert := Detect([]Observation{previous, row})[row.ID]
+			if alert.CacheShortfallTokens != tc.shortfall || (alert.CacheDrop != nil) != tc.cacheDrop {
+				t.Fatalf("alert=%+v, want shortfall=%d and cache drop=%t", alert, tc.shortfall, tc.cacheDrop)
+			}
+		})
 	}
 }

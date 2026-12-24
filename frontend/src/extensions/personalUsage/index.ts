@@ -24,6 +24,7 @@ export interface PersonalUsageLog extends UsageLog {
     match: 'thread' | 'session_only' | 'unresolved' | 'related_session'
   }
   cache_drop?: CacheDrop | null
+  cache_shortfall_tokens?: number
   cache_monitoring_status?: 'ready' | 'unavailable' | 'identity_missing' | 'not_comparable'
 }
 
@@ -59,7 +60,7 @@ const messages = {
     timeClock: '时间：时分秒', timeFull: '时间：完整日期',
     system: '系统', moreMenus: '更多菜单', sessionName: '会话名称', cacheHitRate: '缓存命中率', cacheMonitoring: '掉缓存监测',
     noTitle: '本机未找到会话名称', formula: '缓存读取 ÷（普通输入 + 缓存读取 + 缓存写入）',
-    cacheDrop: '掉缓存', noSession: '无会话 ID', unavailable: '暂不可用',
+    cacheDrop: '掉缓存', cacheAnomaly: '异常', noSession: '无会话 ID', unavailable: '暂不可用',
     noDrop: '未检出',
     subagent: '子代理', guardian: 'Guardian 审核', memory: '记忆整理', threadMissing: '线程未记录',
     exactThread: '按客户端执行线程匹配本机最新名称',
@@ -75,7 +76,7 @@ const messages = {
     timeClock: 'Time: clock', timeFull: 'Time: full date',
     system: 'System', moreMenus: 'More menus', sessionName: 'Session name', cacheHitRate: 'Cache hit rate', cacheMonitoring: 'Cache drop monitoring',
     noTitle: 'No local session title found', formula: 'Cache read ÷ (uncached input + cache read + cache write)',
-    cacheDrop: 'Cache drop', noSession: 'No session ID', unavailable: 'Unavailable', noDrop: 'Not detected',
+    cacheDrop: 'Cache drop', cacheAnomaly: 'Anomaly', noSession: 'No session ID', unavailable: 'Unavailable', noDrop: 'Not detected',
     subagent: 'Subagent', guardian: 'Guardian review', memory: 'Memory', threadMissing: 'Thread not recorded',
     exactThread: 'Latest local name matched by client execution thread',
     toolCall: 'Tool call',
