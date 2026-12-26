@@ -210,6 +210,7 @@ describe('admin UsageView route filters', () => {
 
   it('shares the page refresh action and loading state with the usage header', async () => {
     const wrapper = mountRouteFilteredUsageView(); await flushPromises()
+    expect(list).toHaveBeenCalledWith(expect.objectContaining({ page: 1, page_size: 50 }), expect.anything())
     let finish!: (value: unknown) => void
     list.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
     const before = list.mock.calls.length

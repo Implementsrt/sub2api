@@ -267,7 +267,7 @@ import EndpointDistributionChart from '@/components/charts/EndpointDistributionC
 import TokenUsageTrend from '@/components/charts/TokenUsageTrend.vue'
 import Icon from '@/components/icons/Icon.vue'
 import UserErrorRequestsTable from '@/components/user/UserErrorRequestsTable.vue'
-import { getPersistedPageSize } from '@/composables/usePersistedPageSize'
+import { DEFAULT_USAGE_LOG_PAGE_SIZE, normalizeTablePageSize } from '@/utils/tablePreferences'
 import { formatReasoningEffort } from '@/utils/format'
 import { getBillingModeLabel, getDisplayBillingMode as resolveDisplayBillingMode } from '@/utils/billingMode'
 import { resolveUsageRequestType, requestTypeToLegacyStream } from '@/utils/usageRequestType'
@@ -404,7 +404,7 @@ const filters = ref<UsageQueryParams>({
 
 const pagination = reactive({
   page: 1,
-  page_size: getPersistedPageSize(),
+  page_size: normalizeTablePageSize(DEFAULT_USAGE_LOG_PAGE_SIZE),
   total: 0,
 })
 const sortState = reactive({

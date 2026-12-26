@@ -58,6 +58,7 @@ func TestRelayMigrationWalletAndBindingsIntegration(t *testing.T) {
 	migrate("257_fork_relay_key_confirmation.sql")
 	migrate("259_fork_relay_wallet_spend.sql")
 	migrate("260_fork_relay_aicoming.sql")
+	migrate("261_fork_relay_credential_refresh.sql")
 	relays, err := store.Relays(ctx)
 	require.NoError(t, err)
 	require.Len(t, relays, 2, "same domain must not merge wallets")
@@ -195,4 +196,76 @@ func TestRelayMigrationWalletAndBindingsIntegration(t *testing.T) {
 	require.NoError(t, store.ArchiveRelay(ctx, relay.ID, after.Revision))
 	_, err = store.Relay(ctx, relay.ID)
 	require.Error(t, err)
+
+	t.Run("rotates the Sub2API login pair and keeps the prior pair on failure", func(t *testing.T) {
+		now := time.Now().Truncate(time.Second).Add(time.Second)
+		oldAccess := localBrowserTestJWT("42", now.Add(-time.Minute))
+		newAccess := localBrowserTestJWT("42", now.Add(time.Hour))
+		oldRefresh, newRefresh := "rt_synthetic_first", "rt_synthetic_second"
+		refreshCalls := 0
+		panel := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			switch r.URL.Path {
+			case "/api/v1/auth/refresh":
+				require.Equal(t, http.MethodPost, r.Method)
+				require.Empty(t, r.Header.Get("Authorization"))
+				var body map[string]string
+				require.NoError(t, json.NewDecoder(r.Body).Decode(&body))
+				refreshCalls++
+				if refreshCalls == 1 {
+					require.Equal(t, oldRefresh, body["refresh_token"])
+					_ = json.NewEncoder(w).Encode(map[string]any{"code": 0, "data": map[string]string{"access_token": newAccess, "refresh_token": newRefresh}})
+					return
+				}
+				require.Equal(t, newRefresh, body["refresh_token"])
+				w.WriteHeader(http.StatusForbidden)
+				_, _ = w.Write([]byte("untrusted response: " + newRefresh))
+			case "/api/v1/auth/me":
+				require.Equal(t, "Bearer "+newAccess, r.Header.Get("Authorization"))
+				_, _ = w.Write([]byte(`{"code":0,"data":{"balance":10}}`))
+			default:
+				http.NotFound(w, r)
+			}
+		}))
+		defer panel.Close()
+		cipher, err := NewCredentialCipher("synthetic-local-encryption-key", nil)
+		require.NoError(t, err)
+		manager := NewManager(store, NewRemote(""), cipher)
+		defer manager.Stop()
+		relay, err := manager.SaveRelay(ctx, RelayAccount{Name: "rotating", Provider: "sub2api", BaseURL: panel.URL, Token: oldAccess, RefreshToken: &oldRefresh, LowBalance: "5"})
+		require.NoError(t, err)
+		require.NoError(t, manager.BindRelayKey(ctx, relay.ID, 3, "17", "synthetic-three"))
+		require.NoError(t, manager.SyncRelayWallet(ctx, relay.ID, true, now))
+		after, err := store.Relay(ctx, relay.ID)
+		require.NoError(t, err)
+		require.True(t, after.HasRefreshToken)
+		require.Equal(t, "10", *after.WalletBalance)
+		require.WithinDuration(t, now.Add(50*time.Minute), *after.RefreshAfter, time.Millisecond)
+		plain, err := cipher.Decrypt(after.RefreshCredential)
+		require.NoError(t, err)
+		require.Equal(t, newRefresh, plain)
+		source, err := store.Source(ctx, 3)
+		require.NoError(t, err)
+		require.Equal(t, after.Credential, source.Credential)
+		require.NoError(t, manager.SyncRelayWallet(ctx, relay.ID, false, now.Add(5*time.Minute)))
+		require.Equal(t, 1, refreshCalls)
+		require.NoError(t, manager.SyncRelayWallet(ctx, relay.ID, false, *after.RefreshAfter))
+		require.Equal(t, 2, refreshCalls, "idle relays must renew credentials too")
+		failed, err := store.Relay(ctx, relay.ID)
+		require.NoError(t, err)
+		require.Equal(t, after.Credential, failed.Credential)
+		require.Equal(t, after.RefreshCredential, failed.RefreshCredential)
+		require.WithinDuration(t, after.RefreshAfter.Add(5*time.Minute), *failed.RefreshAfter, time.Millisecond)
+		require.Contains(t, failed.RefreshError, "HTTP 403")
+		public, err := json.Marshal(failed)
+		require.NoError(t, err)
+		require.NotContains(t, string(public), newRefresh)
+		require.NotContains(t, string(public), newAccess)
+		clear := ""
+		failed.RefreshToken = &clear
+		cleared, err := manager.SaveRelay(ctx, *failed)
+		require.NoError(t, err)
+		require.False(t, cleared.HasRefreshToken)
+		require.Nil(t, cleared.RefreshAfter)
+		require.Empty(t, cleared.RefreshError)
+	})
 }

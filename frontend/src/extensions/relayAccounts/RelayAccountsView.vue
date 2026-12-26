@@ -56,6 +56,11 @@
               <label class="text-sm">Base URL<input v-model.trim="form.base_url" class="input mt-1" type="url" required :disabled="hasBindings" placeholder="https://example.com" /></label>
               <label v-if="form.provider === 'newapi'" class="text-sm">站点用户 ID<input v-model.trim="form.user_id" class="input mt-1" inputmode="numeric" :disabled="hasBindings" /></label>
               <label v-if="form.provider !== 'aicoming'" class="text-sm">面板访问令牌<input v-model="form.token" class="input mt-1" type="password" autocomplete="new-password" :placeholder="current?.has_credential ? '已加密保存；留空保留原凭证' : '用于读取面板的令牌，与模型调用 Key 不同'" :required="!current?.has_credential || current?.provider !== form.provider" /></label>
+              <div v-if="form.provider === 'sub2api'" class="space-y-2 text-sm">
+                <label class="block">刷新令牌（可选）<input v-model.trim="form.refresh_token" class="input mt-1" type="password" autocomplete="new-password" maxlength="16384" :disabled="removeRefreshToken" :placeholder="current?.has_refresh_token ? '已加密保存' : '同一面板登录会话的 rt_ 令牌'" /></label>
+                <label v-if="current?.has_refresh_token" class="flex items-center gap-2"><input v-model="removeRefreshToken" type="checkbox" />停止自动续期</label>
+                <p class="text-xs text-gray-500">保存后会尝试续期，并在过期前自动轮换令牌。请为中转站使用单独的登录会话，避免与浏览器共用同一个刷新令牌。</p>
+              </div>
               <label class="text-sm">充值页面<input v-model.trim="form.recharge_url" class="input mt-1" type="url" :placeholder="`留空时打开默认充值页 ${defaultRechargePath(form.provider)}`" /></label>
               <label class="text-sm">低余额提醒阈值（{{ walletCurrency(form.provider) }}）<input v-model.trim="form.low_balance" class="input mt-1" inputmode="decimal" required /></label>
               <label class="flex items-center gap-2 text-sm"><input v-model="form.pinned" type="checkbox" @change="current && savePinned(current, form.pinned)" />在顶部显示余额</label>
@@ -82,6 +87,11 @@
                 <p v-if="current.provider === 'aicoming'" class="text-gray-500">AIComing 余额从调用接口读取，今日消耗暂不可用。</p>
                 <p v-else class="text-gray-500">余额查询优先使用代理。未显式配置代理且本机默认代理拒绝连接时，会尝试直连。</p>
               </template>
+            </div>
+            <div v-if="tab === 'sync' && current.provider === 'sub2api'" class="card space-y-2 p-5 text-sm" aria-live="polite">
+              <p class="font-medium">面板凭证续期</p>
+              <p class="text-gray-500">{{ current.has_refresh_token ? `下次尝试 ${date(current.refresh_after)}` : '在编辑中转站账号时填写刷新令牌以开启自动续期。' }}</p>
+              <p v-if="current.refresh_error" class="break-words text-amber-700 dark:text-amber-400">{{ current.refresh_error }}</p>
             </div>
             <div v-if="tab === 'keys' && current.provider === 'aicoming'" class="card space-y-4 p-5">
               <p class="text-sm text-gray-500">在账号管理创建 AIComing API Key 账号后，可在这里绑定。同一个钱包下的账号可共用一条中转站记录。</p>
@@ -206,8 +216,9 @@ const notice = ref('')
 const noticeAccount = ref(0)
 const detailsRef = ref<HTMLElement | null>(null)
 const detailsMinHeight = ref(0)
-const blank = (): RelayForm => ({ name: '', provider: 'newapi', base_url: '', user_id: '', token: '', recharge_url: '', pinned: true, sort_order: 0, low_balance: '5', revision: 0 })
+const blank = (): RelayForm => ({ name: '', provider: 'newapi', base_url: '', user_id: '', token: '', refresh_token: '', recharge_url: '', pinned: true, sort_order: 0, low_balance: '5', revision: 0 })
 const form = reactive<RelayForm>(blank())
+const removeRefreshToken = ref(false)
 const keys = ref<RelayKeyPage>({ items: [], page: 1, total: 0 })
 const keysLoading = ref(false)
 const keysLoaded = ref(false)
@@ -272,9 +283,11 @@ async function run(action: () => Promise<void>) {
   try { await action() } catch (e) { if (alive) error.value = (e as Error).message || '操作失败' }
   finally { busy.value = false }
 }
-function newRelay() { selectedId.value = 0; editing.value = true; detailsMinHeight.value = 0; Object.assign(form, blank()); resetDetails() }
+function newRelay() { selectedId.value = 0; editing.value = true; detailsMinHeight.value = 0; Object.assign(form, blank()); removeRefreshToken.value = false; resetDetails() }
 function changeProvider() {
   form.token = ''
+  form.refresh_token = ''
+  removeRefreshToken.value = false
   form.user_id = ''
   if (form.provider === 'aicoming') form.base_url = aiComingGateway
   else if (form.base_url === aiComingGateway) form.base_url = ''
@@ -305,8 +318,24 @@ function moveRelay(index: number, direction: -1 | 1) {
     if (alive) await reload()
   })
 }
-function editRelay() { if (current.value) { Object.assign(form, blank(), current.value, { token: '' }); editing.value = true } }
-function saveRelay() { return run(async () => { const result = await relayAPI.save(selectedId.value, { ...form }); if (!alive) return; form.token = ''; selectedId.value = result.id; editing.value = false; notifyRelayWalletChanged(result); await reload(); resetDetails(); void loadKeys(); notice.value = '中转站账号已保存' }) }
+function editRelay() { if (current.value) { Object.assign(form, blank(), current.value, { token: '' }); removeRefreshToken.value = false; editing.value = true } }
+function saveRelay() {
+  return run(async () => {
+    const refreshToken = removeRefreshToken.value ? '' : form.refresh_token || undefined
+    const result = await relayAPI.save(selectedId.value, { ...form, refresh_token: refreshToken })
+    if (!alive) return
+    form.token = ''
+    form.refresh_token = ''
+    removeRefreshToken.value = false
+    selectedId.value = result.id
+    editing.value = false
+    notifyRelayWalletChanged(result)
+    await reload()
+    resetDetails()
+    void loadKeys()
+    notice.value = '中转站账号已保存'
+  })
+}
 function savePinned(relay: RelayAccount, pinned: boolean) {
   if (relay.pinned === pinned) return
   return run(async () => {

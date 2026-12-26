@@ -12,11 +12,13 @@ export interface RelayAccount {
   id: number; name: string; provider: RelayProvider; base_url: string; user_id: string
   recharge_url: string; pinned: boolean; sort_order: number; low_balance: string; revision: number
   has_credential: boolean; wallet_balance: string | null; wallet_checked_at: string | null
+  has_refresh_token?: boolean; refresh_after?: string | null; refresh_error?: string
   wallet_today_spent?: string | null
   wallet_attempt_at: string | null; wallet_error: string; next_wallet_at: string; bindings: RelayBinding[]
 }
 export interface RelayForm {
   name: string; provider: RelayProvider; base_url: string; user_id: string; token: string
+  refresh_token?: string
   recharge_url: string; pinned: boolean; sort_order: number; low_balance: string; revision: number
 }
 export interface RelayKey { id: string; name: string; group: string; group_id: string; status: string; key_hint?: string; key_format?: 'missing' | 'masked' | 'full' }

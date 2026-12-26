@@ -27,7 +27,8 @@ func (m *Manager) relayWalletCycle() {
 	m.flushRelayCalls()
 	ctx, cancel := context.WithTimeout(m.ctx, 5*time.Second)
 	rows, err := m.Store.DB.QueryContext(ctx, `SELECT id FROM fork_relay_accounts WHERE archived_at IS NULL
- AND next_wallet_at<=clock_timestamp() AND (lease_until IS NULL OR lease_until<clock_timestamp()) ORDER BY next_wallet_at LIMIT 20`)
+ AND (next_wallet_at<=clock_timestamp() OR refresh_after<=clock_timestamp())
+ AND (lease_until IS NULL OR lease_until<clock_timestamp()) ORDER BY LEAST(next_wallet_at,refresh_after) LIMIT 20`)
 	ids := []int64{}
 	if err == nil {
 		for rows.Next() {
@@ -69,7 +70,7 @@ func (m *Manager) SyncRelayWallet(ctx context.Context, id int64, manual bool, no
 	token := randomToken()
 	res, err := m.Store.DB.ExecContext(ctx, `UPDATE fork_relay_accounts SET lease_token=$2,lease_until=$3,
  next_wallet_at=$4,wallet_force=false WHERE id=$1 AND archived_at IS NULL AND (lease_until IS NULL OR lease_until<=$5)
- AND (next_wallet_at<=$5 OR $6) AND revision=$7`, id, token, now.Add(time.Minute), now.Add(5*time.Minute), now, manual, v.Revision)
+ AND (next_wallet_at<=$5 OR refresh_after<=$5 OR $6) AND revision=$7`, id, token, now.Add(time.Minute), now.Add(5*time.Minute), now, manual, v.Revision)
 	if err != nil {
 		return err
 	}
@@ -82,6 +83,9 @@ func (m *Manager) SyncRelayWallet(ctx context.Context, id int64, manual bool, no
 		defer cancel()
 		_, _ = m.Store.DB.ExecContext(cleanup, `UPDATE fork_relay_accounts SET lease_token=NULL,lease_until=NULL WHERE id=$1 AND lease_token=$2`, id, token)
 	}()
+	if err := m.renewRelayCredential(ctx, v, token, now); err != nil {
+		return err
+	}
 	if !manual && !v.WalletForce && v.WalletCheckedAt != nil {
 		var active bool
 		// Query only this cycle's local calls, never "since last success".

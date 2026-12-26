@@ -10,27 +10,32 @@ import (
 )
 
 type RelayAccount struct {
-	ID               int64          `json:"id"`
-	Name             string         `json:"name"`
-	Provider         string         `json:"provider"`
-	BaseURL          string         `json:"base_url"`
-	UserID           string         `json:"user_id"`
-	Token            string         `json:"token,omitempty"`
-	RechargeURL      string         `json:"recharge_url"`
-	Pinned           bool           `json:"pinned"`
-	SortOrder        int            `json:"sort_order"`
-	LowBalance       string         `json:"low_balance"`
-	Revision         int64          `json:"revision"`
-	HasCredential    bool           `json:"has_credential"`
-	WalletBalance    *string        `json:"wallet_balance"`
-	WalletTodaySpent *string        `json:"wallet_today_spent"`
-	WalletCheckedAt  *time.Time     `json:"wallet_checked_at"`
-	WalletAttemptAt  *time.Time     `json:"wallet_attempt_at"`
-	WalletError      string         `json:"wallet_error"`
-	NextWalletAt     time.Time      `json:"next_wallet_at"`
-	Bindings         []RelayBinding `json:"bindings"`
-	Credential       string         `json:"-"`
-	WalletForce      bool           `json:"-"`
+	ID                int64          `json:"id"`
+	Name              string         `json:"name"`
+	Provider          string         `json:"provider"`
+	BaseURL           string         `json:"base_url"`
+	UserID            string         `json:"user_id"`
+	Token             string         `json:"token,omitempty"`
+	RefreshToken      *string        `json:"refresh_token,omitempty"`
+	HasRefreshToken   bool           `json:"has_refresh_token"`
+	RefreshAfter      *time.Time     `json:"refresh_after"`
+	RefreshError      string         `json:"refresh_error"`
+	RechargeURL       string         `json:"recharge_url"`
+	Pinned            bool           `json:"pinned"`
+	SortOrder         int            `json:"sort_order"`
+	LowBalance        string         `json:"low_balance"`
+	Revision          int64          `json:"revision"`
+	HasCredential     bool           `json:"has_credential"`
+	WalletBalance     *string        `json:"wallet_balance"`
+	WalletTodaySpent  *string        `json:"wallet_today_spent"`
+	WalletCheckedAt   *time.Time     `json:"wallet_checked_at"`
+	WalletAttemptAt   *time.Time     `json:"wallet_attempt_at"`
+	WalletError       string         `json:"wallet_error"`
+	NextWalletAt      time.Time      `json:"next_wallet_at"`
+	Bindings          []RelayBinding `json:"bindings"`
+	Credential        string         `json:"-"`
+	RefreshCredential string         `json:"-"`
+	WalletForce       bool           `json:"-"`
 }
 type RelayBinding struct {
 	PricingGroup string `json:"pricing_group"`
@@ -78,13 +83,15 @@ const matchingRelayWallet = `(provider <> 'aicoming' OR wallet_key_identity = ` 
 const relayColumns = `id,name,provider,base_url,user_id,credential,recharge_url,pinned,sort_order,low_balance,revision,
  CASE WHEN ` + matchingRelayWallet + ` THEN wallet_balance END,
  CASE WHEN ` + matchingRelayWallet + ` THEN wallet_checked_at END,
- wallet_attempt_at,wallet_error,next_wallet_at,wallet_force`
+ wallet_attempt_at,wallet_error,next_wallet_at,wallet_force,refresh_credential,refresh_after,refresh_error`
 
 func scanRelay(row interface{ Scan(...any) error }) (*RelayAccount, error) {
 	v := &RelayAccount{Bindings: []RelayBinding{}}
 	err := row.Scan(&v.ID, &v.Name, &v.Provider, &v.BaseURL, &v.UserID, &v.Credential, &v.RechargeURL, &v.Pinned, &v.SortOrder, &v.LowBalance, &v.Revision,
-		&v.WalletBalance, &v.WalletCheckedAt, &v.WalletAttemptAt, &v.WalletError, &v.NextWalletAt, &v.WalletForce)
+		&v.WalletBalance, &v.WalletCheckedAt, &v.WalletAttemptAt, &v.WalletError, &v.NextWalletAt, &v.WalletForce,
+		&v.RefreshCredential, &v.RefreshAfter, &v.RefreshError)
 	v.HasCredential = v.Credential != ""
+	v.HasRefreshToken = v.RefreshCredential != ""
 	return v, err
 }
 func (s *Store) Relay(ctx context.Context, id int64) (*RelayAccount, error) {
@@ -187,6 +194,10 @@ func (m *Manager) SaveRelay(ctx context.Context, v RelayAccount) (*RelayAccount,
 	} else if credential == "" {
 		return nil, safeError("请填写面板访问令牌；它与模型调用 Key 分开保存")
 	}
+	refreshCredential, err := m.relayRefreshCredential(v, old, credential)
+	if err != nil {
+		return nil, err
+	}
 	tx, err := m.Store.DB.BeginTx(ctx, nil)
 	if err != nil {
 		return nil, err
@@ -211,8 +222,8 @@ func (m *Manager) SaveRelay(ctx context.Context, v RelayAccount) (*RelayAccount,
 		}
 	}
 	if v.ID == 0 {
-		err = tx.QueryRowContext(ctx, `INSERT INTO fork_relay_accounts(name,provider,base_url,user_id,credential,recharge_url,pinned,sort_order,low_balance)
- VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id`, v.Name, v.Provider, v.BaseURL, v.UserID, credential, v.RechargeURL, v.Pinned, v.SortOrder, v.LowBalance).Scan(&v.ID)
+		err = tx.QueryRowContext(ctx, `INSERT INTO fork_relay_accounts(name,provider,base_url,user_id,credential,recharge_url,pinned,sort_order,low_balance,refresh_credential,refresh_after)
+ VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,CASE WHEN $10<>'' THEN clock_timestamp() END) RETURNING id`, v.Name, v.Provider, v.BaseURL, v.UserID, credential, v.RechargeURL, v.Pinned, v.SortOrder, v.LowBalance, refreshCredential).Scan(&v.ID)
 	} else {
 		var res sql.Result
 		res, err = tx.ExecContext(ctx, `UPDATE fork_relay_accounts SET name=$2,provider=$3,base_url=$4,user_id=$5,credential=$6,
@@ -220,9 +231,11 @@ func (m *Manager) SaveRelay(ctx context.Context, v RelayAccount) (*RelayAccount,
  wallet_balance=CASE WHEN credential=$6 AND (provider<>'aicoming' OR base_url=$4) THEN wallet_balance END,
  wallet_checked_at=CASE WHEN credential=$6 AND (provider<>'aicoming' OR base_url=$4) THEN wallet_checked_at END,
  wallet_error=CASE WHEN credential=$6 AND (provider<>'aicoming' OR base_url=$4) THEN wallet_error ELSE '' END,
- next_wallet_at=CASE WHEN credential=$6 AND (provider<>'aicoming' OR base_url=$4) THEN next_wallet_at ELSE clock_timestamp() END,
+ next_wallet_at=CASE WHEN credential=$6 AND refresh_credential=$12 AND (provider<>'aicoming' OR base_url=$4) THEN next_wallet_at ELSE clock_timestamp() END,
  wallet_force=wallet_force OR credential<>$6 OR (provider='aicoming' AND base_url<>$4) OR lease_token IS NOT NULL,
- lease_token=NULL,lease_until=NULL WHERE id=$1 AND revision=$11 AND archived_at IS NULL`, v.ID, v.Name, v.Provider, v.BaseURL, v.UserID, credential, v.RechargeURL, v.Pinned, v.SortOrder, v.LowBalance, v.Revision)
+ refresh_after=CASE WHEN $12='' THEN NULL WHEN refresh_credential=$12 THEN refresh_after ELSE clock_timestamp() END,
+ refresh_error=CASE WHEN refresh_credential=$12 THEN refresh_error ELSE '' END,refresh_credential=$12,
+ lease_token=NULL,lease_until=NULL WHERE id=$1 AND revision=$11 AND archived_at IS NULL`, v.ID, v.Name, v.Provider, v.BaseURL, v.UserID, credential, v.RechargeURL, v.Pinned, v.SortOrder, v.LowBalance, v.Revision, refreshCredential)
 		if err == nil {
 			n, _ := res.RowsAffected()
 			if n != 1 {
@@ -235,9 +248,7 @@ func (m *Manager) SaveRelay(ctx context.Context, v RelayAccount) (*RelayAccount,
 	}
 	// Invalidate in-flight price publications when a shared panel credential rotates.
 	if old != nil && credential != old.Credential {
-		_, err = tx.ExecContext(ctx, `UPDATE fork_upstream_pricing_sources SET credential=$2,revision=revision+1,lease_token=NULL,lease_until=NULL
- WHERE account_id IN(SELECT account_id FROM fork_relay_bindings WHERE relay_id=$1)`, v.ID, credential)
-		if err != nil {
+		if err = updateRelayPricingCredential(ctx, tx, v.ID, credential); err != nil {
 			return nil, err
 		}
 	}
@@ -245,6 +256,12 @@ func (m *Manager) SaveRelay(ctx context.Context, v RelayAccount) (*RelayAccount,
 		return nil, err
 	}
 	return m.Store.Relay(ctx, v.ID)
+}
+
+func updateRelayPricingCredential(ctx context.Context, tx *sql.Tx, relayID int64, credential string) error {
+	_, err := tx.ExecContext(ctx, `UPDATE fork_upstream_pricing_sources SET credential=$2,revision=revision+1,lease_token=NULL,lease_until=NULL
+ WHERE account_id IN(SELECT account_id FROM fork_relay_bindings WHERE relay_id=$1)`, relayID, credential)
+	return err
 }
 
 func (m *Manager) BindRelay(ctx context.Context, relayID, accountID int64, remoteKeyID string) error {
@@ -341,7 +358,8 @@ func (s *Store) ArchiveRelay(ctx context.Context, id, revision int64) error {
 	if _, err = tx.ExecContext(ctx, `DELETE FROM fork_relay_bindings b USING accounts a WHERE b.relay_id=$1 AND b.account_id=a.id AND a.deleted_at IS NOT NULL`, id); err != nil {
 		return err
 	}
-	res, err := tx.ExecContext(ctx, `UPDATE fork_relay_accounts SET archived_at=clock_timestamp(),revision=revision+1,lease_token=NULL,lease_until=NULL
+	res, err := tx.ExecContext(ctx, `UPDATE fork_relay_accounts SET archived_at=clock_timestamp(),revision=revision+1,lease_token=NULL,lease_until=NULL,
+ refresh_credential='',refresh_after=NULL,refresh_error=''
  WHERE id=$1 AND revision=$2 AND archived_at IS NULL AND NOT EXISTS(SELECT 1 FROM fork_relay_bindings WHERE relay_id=$1)`, id, revision)
 	if err != nil {
 		return err

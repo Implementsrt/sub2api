@@ -46,7 +46,7 @@ func TestResolveSuppliedKeyAcceptsMaskAndRejectsWrongSelection(t *testing.T) {
 			m := NewManager(&Store{DB: db}, NewRemote(""), timingTestCipher{})
 			defer m.Stop()
 			if supplied != "sk-abcd****wxyz" {
-				mock.ExpectQuery("SELECT id,name,provider").WithArgs(int64(1)).WillReturnRows(sqlmock.NewRows([]string{"id", "name", "provider", "base_url", "user_id", "credential", "recharge_url", "pinned", "sort_order", "low_balance", "revision", "wallet_balance", "wallet_checked_at", "wallet_attempt_at", "wallet_error", "next_wallet_at", "wallet_force"}).AddRow(1, "login", "newapi", server.URL, "42", "fixture:synthetic-panel", "", true, 0, "5", 1, nil, nil, nil, "", time.Now(), false))
+				mock.ExpectQuery("SELECT id,name,provider").WithArgs(int64(1)).WillReturnRows(sqlmock.NewRows([]string{"id", "name", "provider", "base_url", "user_id", "credential", "recharge_url", "pinned", "sort_order", "low_balance", "revision", "wallet_balance", "wallet_checked_at", "wallet_attempt_at", "wallet_error", "next_wallet_at", "wallet_force", "refresh_credential", "refresh_after", "refresh_error"}).AddRow(1, "login", "newapi", server.URL, "42", "fixture:synthetic-panel", "", true, 0, "5", 1, nil, nil, nil, "", time.Now(), false, "", nil, ""))
 			}
 			key, err := m.ResolveRelayKey(context.Background(), 1, "11", supplied)
 			if supplied == "sk-abcd-synthetic-wxyz" {

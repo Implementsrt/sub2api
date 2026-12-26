@@ -74,7 +74,7 @@ func TestRelayKeyRatesRunPeriodicallyWithoutMixingSiblingKeys(t *testing.T) {
 	expectCycle := func() {
 		for i, id := range []int64{7, 8} {
 			mock.ExpectQuery("SELECT relay_id FROM fork_relay_bindings").WithArgs(id).WillReturnRows(sqlmock.NewRows([]string{"relay_id"}).AddRow(1))
-			mock.ExpectQuery("SELECT id,name,provider").WithArgs(int64(1)).WillReturnRows(sqlmock.NewRows([]string{"id", "name", "provider", "base_url", "user_id", "credential", "recharge_url", "pinned", "sort_order", "low_balance", "revision", "wallet_balance", "wallet_checked_at", "wallet_attempt_at", "wallet_error", "next_wallet_at", "wallet_force"}).AddRow(1, "login", "newapi", server.URL, "42", "synthetic-panel", "", true, 0, "5", 1, nil, nil, nil, "", now, false))
+			mock.ExpectQuery("SELECT id,name,provider").WithArgs(int64(1)).WillReturnRows(sqlmock.NewRows([]string{"id", "name", "provider", "base_url", "user_id", "credential", "recharge_url", "pinned", "sort_order", "low_balance", "revision", "wallet_balance", "wallet_checked_at", "wallet_attempt_at", "wallet_error", "next_wallet_at", "wallet_force", "refresh_credential", "refresh_after", "refresh_error"}).AddRow(1, "login", "newapi", server.URL, "42", "synthetic-panel", "", true, 0, "5", 1, nil, nil, nil, "", now, false, "", nil, ""))
 			fingerprint := ""
 			if id == 7 {
 				fingerprint = fmt.Sprintf("%x", sha256.Sum256([]byte("synthetic-key-a")))

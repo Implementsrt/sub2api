@@ -120,7 +120,7 @@ func TestAIComingRelayIntegration(t *testing.T) {
 	 INSERT INTO accounts VALUES(1,'one','apikey','openai','{"api_key":"sk-synthetic-first","base_url":"https://api.gptcoming.cn"}',NULL),
 	 (2,'other','apikey','openai','{"api_key":"sk-synthetic-other","base_url":"https://example.test"}',NULL);`)
 	require.NoError(t, err)
-	for _, name := range []string{"252_fork_upstream_pricing", "254_fork_upstream_activity", "255_fork_relay_accounts", "257_fork_relay_key_confirmation", "260_fork_relay_aicoming"} {
+	for _, name := range []string{"252_fork_upstream_pricing", "254_fork_upstream_activity", "255_fork_relay_accounts", "257_fork_relay_key_confirmation", "260_fork_relay_aicoming", "261_fork_relay_credential_refresh"} {
 		migration, err := os.ReadFile("../../../migrations/" + name + ".sql")
 		require.NoError(t, err)
 		_, err = db.ExecContext(ctx, string(migration))

@@ -233,6 +233,7 @@ describe('user UsageView', () => {
 
   it('shares the page refresh action and loading state with the usage header', async () => {
     const wrapper = mountUsageView(); await flushPromises()
+    expect(query).toHaveBeenCalledWith(expect.objectContaining({ page: 1, page_size: 50 }), expect.anything())
     let finish!: (value: unknown) => void
     query.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
     const before = query.mock.calls.length

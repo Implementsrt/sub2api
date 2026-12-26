@@ -82,7 +82,7 @@ func TestRelayImportKeepsMultiplierOnKeyAccount(t *testing.T) {
 					mock.ExpectExec("SELECT pg_advisory_xact_lock").WillReturnResult(sqlmock.NewResult(0, 1))
 					mock.ExpectQuery("SELECT b.account_id").WillReturnRows(sqlmock.NewRows([]string{"account_id"}))
 					for i := 0; i < 2; i++ {
-						mock.ExpectQuery("SELECT id,name,provider").WithArgs(int64(1)).WillReturnRows(sqlmock.NewRows([]string{"id", "name", "provider", "base_url", "user_id", "credential", "recharge_url", "pinned", "sort_order", "low_balance", "revision", "wallet_balance", "wallet_checked_at", "wallet_attempt_at", "wallet_error", "next_wallet_at", "wallet_force"}).AddRow(1, "login", "newapi", remote.URL, "42", "synthetic-panel", "", true, 0, "5", 1, nil, nil, nil, "", time.Now(), false))
+						mock.ExpectQuery("SELECT id,name,provider").WithArgs(int64(1)).WillReturnRows(sqlmock.NewRows([]string{"id", "name", "provider", "base_url", "user_id", "credential", "recharge_url", "pinned", "sort_order", "low_balance", "revision", "wallet_balance", "wallet_checked_at", "wallet_attempt_at", "wallet_error", "next_wallet_at", "wallet_force", "refresh_credential", "refresh_after", "refresh_error"}).AddRow(1, "login", "newapi", remote.URL, "42", "synthetic-panel", "", true, 0, "5", 1, nil, nil, nil, "", time.Now(), false, "", nil, ""))
 					}
 					mock.ExpectBegin()
 					mock.ExpectQuery("SELECT provider FROM fork_relay_accounts").WithArgs(int64(1)).WillReturnRows(sqlmock.NewRows([]string{"provider"}).AddRow("newapi"))
