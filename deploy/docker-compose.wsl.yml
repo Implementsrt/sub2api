@@ -12,6 +12,7 @@ services:
         POSTGRES_IMAGE: ${POSTGRES_IMAGE:-postgres:18-alpine}
         NPM_CONFIG_REGISTRY: ${NPM_CONFIG_REGISTRY:-https://registry.npmmirror.com}
     restart: unless-stopped
+    stop_grace_period: 25s
     security_opt:
       - no-new-privileges:true
     ports:
@@ -23,6 +24,7 @@ services:
       SERVER_HOST: 0.0.0.0
       SERVER_PORT: "8080"
       SERVER_MODE: release
+      SERVER_SHUTDOWN_TIMEOUT_SECONDS: "15"
       DATABASE_HOST: postgres
       DATABASE_PORT: "5432"
       DATABASE_USER: sub2api

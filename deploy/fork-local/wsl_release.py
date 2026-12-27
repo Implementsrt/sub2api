@@ -10,6 +10,10 @@ import sys
 import uuid
 
 
+APP_STOP_TIMEOUT = 25
+APP_STOP_COMMAND_TIMEOUT = APP_STOP_TIMEOUT + 15
+
+
 class Release:
     def __init__(self, runtime, source):
         self.runtime, self.source = Path(runtime), Path(source)
@@ -81,26 +85,30 @@ class Release:
     def activate(self):
         manifest = self.read(self.pending)
         if not manifest:
-            self.compose("restart", "sub2api")
+            print(f"Restarting Sub2API with a {APP_STOP_TIMEOUT}s shutdown limit.", flush=True)
+            self.compose("restart", "--no-deps", "--timeout", str(APP_STOP_TIMEOUT), "sub2api", timeout=APP_STOP_COMMAND_TIMEOUT)
             return
         self.verify(manifest)
         containers = self.compose("ps", "--all", "--quiet", "sub2api", capture_output=True, text=True).stdout.split()
         if len(containers) > 1:
             raise ValueError("Expected one managed application container")
         old_image = self.output("docker", "inspect", "--format", "{{.Image}}", containers[0]) if containers else ""
-        if old_image == manifest["image_id"]:
-            # Recreate to rebind replaced SQLite files and newly present WAL/SHM.
-            self.compose("up", "--no-build", "--no-deps", "--force-recreate", "--detach", "--wait", "--wait-timeout", "300",
-                         "sub2api", image=manifest["image"])
-            return
-        self.compose("up", "--detach", "--wait", "postgres", "redis")
-        if containers:
+        upgrading = old_image != manifest["image_id"]
+        backup = None
+        if upgrading:
+            print("Checking PostgreSQL and Redis before activation.", flush=True)
+            self.compose("up", "--detach", "--wait", "--wait-timeout", "300", "postgres", "redis")
+        if upgrading and containers:
             backup = self.runtime / "backups" / (datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ-") + uuid.uuid4().hex[:8])
             backup.mkdir(mode=0o700, parents=True)
             shutil.copyfile(self.runtime / ".env", backup / "private.env")
             (backup / "private.env").chmod(0o600)
             self.write(backup / "previous-image.json", {"image_id": old_image})
-            self.compose("stop", "sub2api")
+        if containers:
+            print(f"Stopping Sub2API and waiting for active requests (container limit {APP_STOP_TIMEOUT}s).", flush=True)
+            self.compose("stop", "--timeout", str(APP_STOP_TIMEOUT), "sub2api", timeout=APP_STOP_COMMAND_TIMEOUT)
+        if backup is not None:
+            print("Backing up PostgreSQL before activating the new image.", flush=True)
             try:
                 with (backup / "database.dump").open("wb") as file:
                     self.compose("exec", "-T", "postgres", "pg_dump", "-U", "sub2api", "-d", "sub2api", "-Fc", stdout=file)
@@ -109,16 +117,19 @@ class Release:
             except Exception:
                 self.compose("start", "sub2api")
                 raise RuntimeError("Database backup failed; previous container restored") from None
-        # Once a new binary starts, migrations may have run. Never automatically
-        # restore the old database or an incompatible old image after this point.
+        # Recreate to rebind replaced SQLite files and newly present WAL/SHM.
+        # Rollback after startup requires checking whether migrations ran.
+        print(f"Starting Sub2API {manifest['version']} and waiting for its health check.", flush=True)
         self.compose("up", "--no-build", "--no-deps", "--force-recreate", "--detach", "--wait", "--wait-timeout", "300",
                      "sub2api", image=manifest["image"])
         current = self.compose("ps", "--quiet", "sub2api", capture_output=True, text=True).stdout.strip()
         if not current or self.output("docker", "inspect", "--format", "{{.Image}}", current) != manifest["image_id"]:
             raise RuntimeError("Running image verification failed; backups preserved")
-        subprocess.run(["docker", "image", "tag", manifest["image_id"], "sub2api-wsl:local"], check=True)
-        self.write(self.installed, manifest)
-        print(f"Activated {manifest['version']}; health and image digest verified.", flush=True)
+        if upgrading:
+            subprocess.run(["docker", "image", "tag", manifest["image_id"], "sub2api-wsl:local"], check=True)
+            self.write(self.installed, manifest)
+        action = "Activated" if upgrading else "Restarted"
+        print(f"{action} {manifest['version']}; health and image digest verified.", flush=True)
 
     def retain(self):
         # Docker owns its image layers. Remove only our surplus release tags,
@@ -158,6 +169,6 @@ def main():
 if __name__ == "__main__":
     try:
         main()
-    except (ValueError, RuntimeError, OSError, subprocess.CalledProcessError) as error:
+    except (ValueError, RuntimeError, OSError, subprocess.SubprocessError) as error:
         print(f"WSL release failed: {error}", file=sys.stderr)
         sys.exit(1)

@@ -71,6 +71,6 @@ Antigravity 按 `conversation_id` 查 `title`；Claude Desktop Code 按 `session
 
 `build.ps1 -Target WSL` 仅构建、验证版本和镜像摘要，成功后原子发布 WSL `latest-build.json`；失败保留前一份待启用版本。Windows 忽略目录内的 `deployment-target.json` 记录本机使用 WSL，因此根目录 `start-local.cmd`/`restart-local.cmd` 自动转交对应运行方式。普通启动只启动当前安装镜像，重启才启用待启用版本。
 
-启用前停止应用写入，为 PostgreSQL 生成 `pg_dump -Fc` 并用 `pg_restore --list` 校验，保存私有部署配置及旧镜像摘要到 WSL `backups/`。备份失败重新启动旧容器。新程序一旦启动可能执行迁移，因此启动失败保留备份，不自动覆盖数据库或退回旧程序。新容器健康检查及镜像摘要验证通过后记录已安装版本。
+重启先发 `SIGTERM`。应用停止接收新连接，最多等待在途请求 15 秒，Docker 在停机满 25 秒时强制结束仍未退出的容器。同版本重启直接启用原镜像。升级时等旧容器退出后，为 PostgreSQL 生成 `pg_dump -Fc` 并用 `pg_restore --list` 校验，保存私有部署配置及旧镜像摘要到 WSL `backups/`。备份失败重新启动旧容器。新程序一旦启动可能执行迁移，因此启动失败保留备份，不自动覆盖数据库或退回旧程序。新容器健康检查及镜像摘要验证通过后记录已安装版本。
 
 发布镜像默认保留 3 份，保护最新待启用、已安装和被任何容器引用的镜像。Docker 自行管理共享层，清理只移除本项目多余发布标签，不强制删除镜像或数据卷；数据库和配置备份不自动清理。源码同步排除 `local-runtime/`，替换旧源码时保留到固定私有 `source-backup/`，同路径备份随下次替换更新。构建和启用共用独占锁。

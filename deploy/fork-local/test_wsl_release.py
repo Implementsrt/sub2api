@@ -7,7 +7,7 @@ import tempfile
 import unittest
 from unittest.mock import Mock, patch
 
-from wsl_release import Release
+from wsl_release import APP_STOP_COMMAND_TIMEOUT, APP_STOP_TIMEOUT, Release
 from wsl_titles import title_override
 
 
@@ -51,6 +51,8 @@ class WSLReleaseTests(unittest.TestCase):
         def compose(*args, **kwargs):
             if args[:2] == ("ps", "--all"):
                 return subprocess.CompletedProcess([], 0, "fixture-container\n")
+            if args[:2] == ("ps", "--quiet"):
+                return subprocess.CompletedProcess([], 0, "fixture-container\n")
             if "pg_dump" in args and fail_backup:
                 raise subprocess.CalledProcessError(1, ["pg_dump"])
             if "--force-recreate" in args and fail_start:
@@ -64,7 +66,7 @@ class WSLReleaseTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "previous container restored"):
             self.release.activate()
         calls = [c.args for c in self.release.compose.call_args_list]
-        self.assertIn(("stop", "sub2api"), calls)
+        self.assertIn(("stop", "--timeout", str(APP_STOP_TIMEOUT), "sub2api"), calls)
         self.assertIn(("start", "sub2api"), calls)
         self.assertFalse(any("--force-recreate" in c for c in calls))
 
@@ -73,8 +75,27 @@ class WSLReleaseTests(unittest.TestCase):
         self.release.output.return_value = self.manifest["image_id"]
         self.release.activate()
         calls = [c.args for c in self.release.compose.call_args_list]
-        self.assertTrue(any("--force-recreate" in c for c in calls))
-        self.assertFalse(any("pg_dump" in c or c == ("stop", "sub2api") for c in calls))
+        self.release.compose.assert_any_call("stop", "--timeout", str(APP_STOP_TIMEOUT), "sub2api", timeout=APP_STOP_COMMAND_TIMEOUT)
+        stop_index = calls.index(("stop", "--timeout", str(APP_STOP_TIMEOUT), "sub2api"))
+        recreate_index = next(i for i, call in enumerate(calls) if "--force-recreate" in call)
+        self.assertLess(stop_index, recreate_index)
+        self.assertFalse(any("pg_dump" in c for c in calls))
+
+    def test_stop_timeout_aborts_before_recreate(self):
+        self.activation_fixture()
+        compose = self.release.compose.side_effect
+
+        def time_out_at_stop(*args, **kwargs):
+            if args[0] == "stop":
+                raise subprocess.TimeoutExpired(args, APP_STOP_COMMAND_TIMEOUT)
+            return compose(*args, **kwargs)
+
+        self.release.compose.side_effect = time_out_at_stop
+        with self.assertRaises(subprocess.TimeoutExpired):
+            self.release.activate()
+        calls = [c.args for c in self.release.compose.call_args_list]
+        self.assertFalse(any("pg_dump" in c or "--force-recreate" in c for c in calls))
+        self.assertFalse(self.release.installed.exists())
 
     def test_start_failure_after_backup_does_not_restore_old_database(self):
         self.activation_fixture(fail_start=True)
