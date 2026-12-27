@@ -18,7 +18,14 @@ import (
 
 type relayImportAccountService struct {
 	service.AdminService
-	input *service.CreateAccountInput
+	input         *service.CreateAccountInput
+	groups        []service.Group
+	groupPlatform string
+}
+
+func (s *relayImportAccountService) GetAllGroupsByPlatform(_ context.Context, platform string) ([]service.Group, error) {
+	s.groupPlatform = platform
+	return s.groups, nil
 }
 
 func (s *relayImportAccountService) CreateAccount(_ context.Context, input *service.CreateAccountInput) (*service.Account, error) {
@@ -41,13 +48,13 @@ func TestRelayImportKeepsMultiplierOnKeyAccount(t *testing.T) {
 		for _, scenario := range []struct {
 			rate, key, profileField, override string
 			concurrency                       int
-			proxyID                           int64
+			proxyID, groupID                  int64
 		}{
-			{"0", "", `,"concurrency":5`, "", 10, 0},
-			{"0.25", "", `,"concurrency":24`, `,"proxy_id":7`, 24, 7},
-			{"null", "", "", `,"proxy_id":null`, 10, 0},
-			{"-1", "", "", "", 0, 0},
-			{"0.25", "sk-synthetic-call-key", `,"concurrency":24`, `,"concurrency":12`, 12, 0},
+			{"0", "", `,"concurrency":5`, `,"group_ids":[]`, 10, 0, 0},
+			{"0.25", "", `,"concurrency":24`, `,"proxy_id":7`, 24, 7, 0},
+			{"null", "", "", `,"proxy_id":null`, 10, 0, 0},
+			{"-1", "", "", "", 0, 0, 0},
+			{"0.25", "sk-synthetic-call-key", `,"concurrency":24`, `,"concurrency":12,"group_ids":[23]`, 12, 0, 23},
 		} {
 			rate := scenario.rate
 			t.Run(platform+"/"+rate+"/"+scenario.key, func(t *testing.T) {
@@ -75,7 +82,14 @@ func TestRelayImportKeepsMultiplierOnKeyAccount(t *testing.T) {
 				manager := upstreampricing.NewManager(&upstreampricing.Store{DB: db}, upstreampricing.NewRemote(""), relayImportCipher{})
 				defer manager.Stop()
 				pricing := NewUpstreamPricingHandler(&service.UpstreamPricingService{Manager: manager})
-				svc := &relayImportAccountService{}
+				created := time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC)
+				svc := &relayImportAccountService{
+					groups: []service.Group{
+						{ID: 1, Name: "default", CreatedAt: created},
+						{ID: 2, Name: "OAuth", CreatedAt: created.Add(time.Hour), RequireOAuthOnly: true},
+						{ID: 3, Name: "older", CreatedAt: created.Add(-time.Hour)},
+					},
+				}
 				h := &AccountHandler{adminService: svc}
 				if rate != "-1" {
 					mock.ExpectBegin()
@@ -94,7 +108,7 @@ func TestRelayImportKeepsMultiplierOnKeyAccount(t *testing.T) {
 					mock.ExpectCommit()
 					mock.ExpectCommit()
 				}
-				body := `{"name":"Key C","platform":"` + platform + `","base_url":"https://inference.example.com","group_ids":[],"rate_multiplier":` + rate + `,"api_key":"` + scenario.key + `"` + scenario.override + `}`
+				body := `{"name":"Key C","platform":"` + platform + `","base_url":"https://inference.example.com","rate_multiplier":` + rate + `,"api_key":"` + scenario.key + `"` + scenario.override + `}`
 				w := httptest.NewRecorder()
 				c, _ := gin.CreateTestContext(w)
 				c.Params = gin.Params{{Key: "relayId", Value: "1"}, {Key: "keyId", Value: "13"}}
@@ -127,7 +141,13 @@ func TestRelayImportKeepsMultiplierOnKeyAccount(t *testing.T) {
 					require.Equal(t, canonicalPlatform, svc.input.Platform)
 					require.Equal(t, "sk-synthetic-call-key", svc.input.Credentials["api_key"])
 					require.Equal(t, "https://inference.example.com", svc.input.Credentials["base_url"])
-					require.True(t, svc.input.SkipDefaultGroupBind)
+					if scenario.groupID == 0 {
+						require.Equal(t, canonicalPlatform, svc.groupPlatform)
+						require.Equal(t, []int64{1}, svc.input.GroupIDs)
+					} else {
+						require.Empty(t, svc.groupPlatform)
+						require.Equal(t, []int64{scenario.groupID}, svc.input.GroupIDs)
+					}
 					require.NotNil(t, svc.input.ProbeEnabled)
 					require.True(t, *svc.input.ProbeEnabled)
 					require.NotNil(t, svc.input.RateSyncEnabled)
@@ -139,4 +159,34 @@ func TestRelayImportKeepsMultiplierOnKeyAccount(t *testing.T) {
 			})
 		}
 	}
+}
+
+func TestRelayImportRequiresEligibleGroup(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	db, mock, err := sqlmock.New()
+	require.NoError(t, err)
+	defer db.Close()
+	manager := upstreampricing.NewManager(&upstreampricing.Store{DB: db}, upstreampricing.NewRemote(""), relayImportCipher{})
+	defer manager.Stop()
+	pricing := NewUpstreamPricingHandler(&service.UpstreamPricingService{Manager: manager})
+	svc := &relayImportAccountService{groups: []service.Group{{ID: 2, RequireOAuthOnly: true}}}
+	h := &AccountHandler{adminService: svc}
+	mock.ExpectBegin()
+	mock.ExpectExec("SELECT pg_advisory_xact_lock").WillReturnResult(sqlmock.NewResult(0, 1))
+	mock.ExpectQuery("SELECT b.account_id").WillReturnRows(sqlmock.NewRows([]string{"account_id"}))
+	mock.ExpectRollback()
+
+	w := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(w)
+	c.Params = gin.Params{{Key: "relayId", Value: "1"}, {Key: "keyId", Value: "13"}}
+	c.Request = httptest.NewRequest(http.MethodPost, "/", strings.NewReader(
+		`{"name":"Key C","platform":"claude","base_url":"https://inference.example.com","group_ids":[]}`,
+	))
+	c.Request.Header.Set("Content-Type", "application/json")
+	h.ImportRelayKey(pricing)(c)
+
+	require.Equal(t, http.StatusBadRequest, w.Code)
+	require.Equal(t, service.PlatformAnthropic, svc.groupPlatform)
+	require.Nil(t, svc.input)
+	require.NoError(t, mock.ExpectationsWereMet())
 }

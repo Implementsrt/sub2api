@@ -312,6 +312,20 @@ func (h *AccountHandler) ImportRelayKey(pricing *UpstreamPricingHandler) gin.Han
 			pricingError(c, err)
 			return
 		}
+		groupIDs := body.GroupIDs
+		if len(groupIDs) == 0 {
+			groups, err := h.adminService.GetAllGroupsByPlatform(c.Request.Context(), body.Platform)
+			if err != nil {
+				response.ErrorFrom(c, err)
+				return
+			}
+			groupID := defaultRelayImportGroup(groups)
+			if groupID == 0 {
+				response.BadRequest(c, "当前平台没有可加入的本地分组，请先启用一个允许 API Key 账号的分组")
+				return
+			}
+			groupIDs = []int64{groupID}
+		}
 		key, err := pricing.pricing.ResolveRelayKey(c.Request.Context(), id, keyID, body.APIKey)
 		if err != nil {
 			pricingError(c, err)
@@ -326,7 +340,7 @@ func (h *AccountHandler) ImportRelayKey(pricing *UpstreamPricingHandler) gin.Han
 			Name: strings.TrimSpace(body.Name), Platform: body.Platform, Type: "apikey",
 			Credentials: map[string]any{"api_key": key, "base_url": connection.BaseURL}, Concurrency: concurrency,
 			ProxyID:  body.ProxyID,
-			Priority: 50, RateMultiplier: body.RateMultiplier, GroupIDs: body.GroupIDs, SkipDefaultGroupBind: len(body.GroupIDs) == 0,
+			Priority: 50, RateMultiplier: body.RateMultiplier, GroupIDs: groupIDs,
 			ProbeEnabled: &rateSync, RateSyncEnabled: &rateSync,
 		})
 		if err != nil {
@@ -344,6 +358,21 @@ func (h *AccountHandler) ImportRelayKey(pricing *UpstreamPricingHandler) gin.Han
 		response.Success(c, gin.H{"account_id": account.ID, "existing": false})
 		h.scheduleImportedRelayModelSync(account)
 	}
+}
+
+// Match the manual account form: use the newest active group that accepts API keys.
+func defaultRelayImportGroup(groups []service.Group) int64 {
+	var latest service.Group
+	for _, group := range groups {
+		if group.RequireOAuthOnly {
+			continue
+		}
+		if latest.ID == 0 || group.CreatedAt.After(latest.CreatedAt) ||
+			(group.CreatedAt.Equal(latest.CreatedAt) && group.ID > latest.ID) {
+			latest = group
+		}
+	}
+	return latest.ID
 }
 
 func (h *AccountHandler) scheduleImportedRelayModelSync(account *service.Account) {

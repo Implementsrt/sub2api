@@ -138,11 +138,23 @@
                       <button type="button" class="text-primary-600 underline" @click="loadImportProxies">重试</button>
                     </div>
                   </div>
-                  <label class="text-sm sm:col-span-2">加入本地分组<select v-model="importForm.group_ids" class="input mt-1 min-h-24" multiple><option v-for="group in localGroups.filter(g => g.platform === importForm.platform)" :key="group.id" :value="group.id">{{ group.name }}</option></select><span class="mt-1 block text-xs text-gray-500">留空会创建未分组的账号。请在这里选择要加入的本地分组。</span></label>
+                  <div class="space-y-1 text-sm sm:col-span-2">
+                    <p>加入本地分组</p>
+                    <p v-if="importGroupState === 'loading'" role="status" class="text-gray-500">正在读取本地分组…</p>
+                    <div v-else-if="importGroupState === 'error'" class="flex items-center gap-2">
+                      <p role="alert" class="text-red-600">本地分组读取失败</p>
+                      <button type="button" class="text-primary-600 underline" @click="loadImportGroups">重试分组</button>
+                    </div>
+                    <select v-else-if="importGroups.length" v-model="importForm.group_ids" aria-label="加入本地分组" class="input min-h-24" multiple>
+                      <option v-for="group in importGroups" :key="group.id" :value="group.id">{{ group.name }}</option>
+                    </select>
+                    <p v-else class="text-gray-500">请先为当前平台启用一个允许 API Key 账号的本地分组。</p>
+                    <p v-if="importGroups.length && !importForm.group_ids.length" class="text-gray-500">请至少选择一个本地分组。</p>
+                  </div>
                 </fieldset>
                 <p class="text-xs text-gray-500">并发留空时取 10 或上游明确提供的更高值，也可手动填低一些。导入成功后会在后台尝试同步一次模型。</p>
                 <p class="text-xs text-gray-500">默认开启倍率定时同步，按此 Key 的实际分组更新账号统计倍率，失败保留上次值；上方倍率用于首次同步前。同步间隔沿用账号页的全局设置，与钱包的 5 分钟周期分别运行。重复导入保留已有账号配置。</p>
-                <div class="flex gap-2"><button class="btn btn-primary" :disabled="busy || importProxyState !== 'ready'">导入并绑定</button><button type="button" class="btn btn-secondary" :disabled="busy" @click="cancelImport">取消</button></div>
+                <div class="flex gap-2"><button class="btn btn-primary" :disabled="busy || !canImport">导入并绑定</button><button type="button" class="btn btn-secondary" :disabled="busy" @click="cancelImport">取消</button></div>
               </form>
             </div>
             <div v-if="tab === 'sync'" class="card space-y-3 p-5 text-sm">
@@ -180,7 +192,7 @@ import BaseDialog from '@/components/common/BaseDialog.vue'
 import PlatformIcon from '@/components/common/PlatformIcon.vue'
 import ProxySelector from '@/components/common/ProxySelector.vue'
 import Icon from '@/components/icons/Icon.vue'
-import { latestUsableProxy } from '@/extensions/personalUsage/accountDefaults'
+import { latestUsableGroup, latestUsableProxy } from '@/extensions/personalUsage/accountDefaults'
 import { platformBadgeLightClass, platformLabel } from '@/utils/platformColors'
 import WalletAmount from './WalletAmount.vue'
 import { notifyRelayDeleted, notifyRelayWalletChanged } from './walletEvents'
@@ -188,7 +200,7 @@ import { accountSettingsLink } from './accountEditor'
 import * as accountsAPI from '@/api/admin/accounts'
 import * as groupsAPI from '@/api/admin/groups'
 import * as proxiesAPI from '@/api/admin/proxies'
-import type { AccountListItem, AdminGroup, Proxy } from '@/types'
+import type { AccountListItem, AccountPlatform, AdminGroup, Proxy } from '@/types'
 import { relayAPI, rechargeURL, defaultRechargePath, aiComingGateway, walletCurrency, walletLow, type RelayAccount, type RelayForm, type RelayKey, type RelayKeyPage } from './api'
 
 const route = useRoute()
@@ -224,10 +236,15 @@ const keysLoading = ref(false)
 const keysLoaded = ref(false)
 const keysError = ref('')
 const importKey = ref<RelayKey | null>(null)
-const importForm = reactive({ name: '', platform: 'openai', base_url: '', concurrency: '' as number | '', rate_multiplier: 1, rate_sync_enabled: true, api_key: '', group_ids: [] as number[], proxy_id: null as number | null })
+const importForm = reactive({ name: '', platform: 'openai' as AccountPlatform, base_url: '', concurrency: '' as number | '', rate_multiplier: 1, rate_sync_enabled: true, api_key: '', group_ids: [] as number[], proxy_id: null as number | null })
 const importProxies = ref<Proxy[]>([])
 const importProxyState = ref<'loading' | 'ready' | 'error'>('loading')
+const importGroupState = ref<'loading' | 'ready' | 'error'>('loading')
 const localGroups = ref<AdminGroup[]>([])
+const importGroups = computed(() => localGroups.value.filter(group =>
+  group.platform === importForm.platform && group.status === 'active' && !group.require_oauth_only
+))
+const canImport = computed(() => importProxyState.value === 'ready' && importGroupState.value === 'ready' && importForm.group_ids.length > 0)
 const localAccounts = ref<AccountListItem[]>([])
 const keySnapshots = new Map<number, RelayKeyPage>()
 const deletedRelays = new Set<number>()
@@ -399,21 +416,28 @@ async function loadImportProxies() {
     if (generation === importGeneration) importProxyState.value = 'error'
   }
 }
-async function prepareImport(key: RelayKey) {
-  const generation = ++importGeneration
-  clearSecret(); importKey.value = key
-  Object.assign(importForm, { name: `${current.value?.name} · ${key.name || key.id}`.slice(0, 120), base_url: current.value?.base_url || '', concurrency: '', rate_multiplier: 1, rate_sync_enabled: true, api_key: '', group_ids: [], proxy_id: null })
+async function loadImportGroups() {
+  const generation = importGeneration
+  importGroupState.value = 'loading'
   localGroups.value = []
-  void loadImportProxies()
   try {
     const groups = await groupsAPI.getAll()
-    if (generation === importGeneration) localGroups.value = groups
+    if (generation !== importGeneration) return
+    localGroups.value = groups
+    importGroupState.value = 'ready'
   } catch {
-    if (generation === importGeneration) error.value = '本地分组读取失败，可稍后重试'
+    if (generation === importGeneration) importGroupState.value = 'error'
   }
 }
+function prepareImport(key: RelayKey) {
+  importGeneration++
+  clearSecret(); importKey.value = key
+  Object.assign(importForm, { name: `${current.value?.name} · ${key.name || key.id}`.slice(0, 120), base_url: current.value?.base_url || '', concurrency: '', rate_multiplier: 1, rate_sync_enabled: true, api_key: '', group_ids: [], proxy_id: null })
+  void loadImportProxies()
+  void loadImportGroups()
+}
 function doImport() { return run(async () => {
-  if (!importKey.value || importProxyState.value !== 'ready') return
+  if (!importKey.value || !canImport.value) return
   const value = await relayAPI.importKey(selectedId.value, importKey.value.id, {
     ...importForm,
     concurrency: importForm.concurrency === '' ? undefined : importForm.concurrency
@@ -505,7 +529,10 @@ function confirmDelete() {
   })
 }
 function archiveRelay() { return run(async () => { if (!current.value) return; const relay = current.value; await relayAPI.archive(relay.id, relay.revision); notifyRelayWalletChanged({ ...relay, pinned: false }); selectedId.value = 0; resetDetails(); await reload(); notice.value = '中转站账号已归档' }) }
-watch(() => importForm.platform, () => { importForm.group_ids = [] })
+watch(importGroups, groups => {
+  const groupID = latestUsableGroup(groups, importForm.platform, 'apikey', false, true)
+  importForm.group_ids = groupID == null ? [] : [groupID]
+}, { flush: 'sync' })
 watch(selectedId, () => { aiComingAccount.value = 0; if (selectedId.value) void loadKeys() })
 watch(() => [route.query.relay, route.query.tab], ([id, targetTab]) => {
   if (targetTab !== 'sync') return

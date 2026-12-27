@@ -38,7 +38,7 @@ beforeEach(() => {
   api.importKey.mockResolvedValue({ account_id: 9, existing: false })
   api.bind.mockResolvedValue(undefined); api.unbind.mockResolvedValue(undefined)
   api.delete.mockResolvedValue(undefined)
-  api.getGroups.mockResolvedValue([])
+  api.getGroups.mockResolvedValue([{ id: 28, name: 'OpenAI 本地组', platform: 'openai', status: 'active' }])
   api.getProxies.mockResolvedValue([])
   api.localAccounts.mockResolvedValue({ items: [{ id: 9, name: '已保存完整 Key', platform: 'openai' }], pages: 1 })
 })
@@ -383,8 +383,13 @@ describe('station logins and per-Key account settings', () => {
     wrapper.unmount()
   })
 
-  it('imports Claude Keys into the platform used by existing Claude groups', async () => {
-    api.getGroups.mockResolvedValue([{ id: 27, name: 'Claude 本地组', platform: 'anthropic' }, { id: 28, name: 'OpenAI 本地组', platform: 'openai' }])
+  it('preselects the latest eligible Claude group when changing the import platform', async () => {
+    api.getGroups.mockResolvedValue([
+      { id: 27, name: 'default', platform: 'anthropic', status: 'active', created_at: '2026-02-01T00:00:00Z' },
+      { id: 26, name: 'Claude 自选组', platform: 'anthropic', status: 'active', created_at: '2026-01-01T00:00:00Z' },
+      { id: 29, name: 'Claude OAuth 组', platform: 'anthropic', status: 'active', require_oauth_only: true, created_at: '2026-03-01T00:00:00Z' },
+      { id: 28, name: 'OpenAI 本地组', platform: 'openai', status: 'active' },
+    ])
     const router = await routerAt('/admin/relay-accounts')
     const wrapper = mount(RelayAccountsView, { global: { plugins: [router], stubs: { AppLayout: { template: '<div><slot /></div>' } } } })
     await flushPromises()
@@ -392,10 +397,31 @@ describe('station logins and per-Key account settings', () => {
     await button(wrapper, '添加为账号').trigger('click'); await flushPromises()
     await wrapper.findAll('select').find(select => select.find('option[value="anthropic"]').exists())!.setValue('anthropic')
     const groups = wrapper.get('select[multiple]')
-    expect(groups.text()).toContain('Claude 本地组'); expect(groups.text()).not.toContain('OpenAI 本地组')
-    await groups.setValue(['27'])
+    expect(groups.text()).toContain('default')
+    expect(groups.text()).not.toContain('OpenAI 本地组')
+    expect(groups.text()).not.toContain('Claude OAuth 组')
+    expect(Array.from((groups.element as HTMLSelectElement).selectedOptions, option => option.value)).toEqual(['27'])
+    await groups.setValue(['26'])
     await wrapper.get('form').trigger('submit'); await flushPromises()
-    expect(api.importKey).toHaveBeenCalledWith(1, '13', expect.objectContaining({ platform: 'anthropic', group_ids: [27] }))
+    expect(api.importKey).toHaveBeenCalledWith(1, '13', expect.objectContaining({ platform: 'anthropic', group_ids: [26] }))
+    wrapper.unmount()
+  })
+
+  it('blocks import until local groups load and an eligible group is selected', async () => {
+    api.getGroups.mockRejectedValueOnce(new Error('分组读取失败'))
+    const router = await routerAt('/admin/relay-accounts')
+    const wrapper = mount(RelayAccountsView, { global: { plugins: [router], stubs: { AppLayout: { template: '<div><slot /></div>' } } } })
+    await flushPromises()
+    await button(wrapper, '添加为账号').trigger('click'); await flushPromises()
+    expect(button(wrapper, '导入并绑定').attributes('disabled')).toBeDefined()
+    await wrapper.get('form').trigger('submit')
+    expect(api.importKey).not.toHaveBeenCalled()
+    await button(wrapper, '重试分组').trigger('click'); await flushPromises()
+    const groups = wrapper.get('select[multiple]')
+    await groups.setValue([])
+    expect(button(wrapper, '导入并绑定').attributes('disabled')).toBeDefined()
+    await wrapper.get('form').trigger('submit')
+    expect(api.importKey).not.toHaveBeenCalled()
     wrapper.unmount()
   })
 
