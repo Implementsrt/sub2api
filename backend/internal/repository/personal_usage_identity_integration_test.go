@@ -123,4 +123,17 @@ func TestPersonalUsageIdentityIntegration(t *testing.T) {
 	var remaining int
 	require.NoError(t, db.QueryRowContext(ctx, `SELECT count(*) FROM fork_usage_execution_identity WHERE usage_id=1`).Scan(&remaining))
 	require.Zero(t, remaining)
+
+	const claudeSession = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
+	_, err = db.ExecContext(ctx, `INSERT INTO usage_logs VALUES(11,42,8,'claude-request','outer-session',$1)`, at)
+	require.NoError(t, err)
+	require.NoError(t, repo.RecordPersonalUsageIdentity(ctx, &service.UsageLog{
+		RequestID: "claude-request", APIKeyID: 8, UserID: 42,
+		ForkIdentity: &personalusage.Identity{ThreadID: claudeSession + ":teammate", Kind: "turn", Subagent: "subagent", Source: "claude_code_v1"},
+	}))
+	searchCtx := personalusage.WithSessionSearch(ctx, personalusage.SessionSearch{Owner: 42, Query: "Claude title", IDs: []string{claudeSession}})
+	query, args := appendSessionSearchQuery(searchCtx, `SELECT id FROM usage_logs WHERE true`, nil, "")
+	var matchingID int64
+	require.NoError(t, db.QueryRowContext(searchCtx, query, args...).Scan(&matchingID))
+	require.EqualValues(t, 11, matchingID, "Claude subagents remain discoverable by their session title")
 }

@@ -253,6 +253,28 @@ func poolCountTokensBody() string {
 	return `{"model":"my-model","messages":[{"role":"user","content":"hello"}]}`
 }
 
+func TestGatewayMessagesRecordsClaudeCodeIdentity(t *testing.T) {
+	const sessionID = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
+	h := newCompositePoolMessagesHarness(t, []*service.Account{poolAnthropicAccount(41303, 41011, 0)})
+	h.gwUpstream.respond = func(compositePoolUpstreamCall, int) *http.Response {
+		return anthropicMessagesOKResponse()
+	}
+	c, rec := h.newRequest(t, "/v1/messages", poolMessagesBody(), service.PlatformAnthropic)
+	c.Request.Header.Set("User-Agent", "claude-cli/2.1.345")
+	c.Request.Header.Set("X-Claude-Code-Session-Id", sessionID)
+	c.Request.Header.Set("X-Claude-Code-Agent-Id", "child")
+	h.handler.Messages(c)
+
+	require.Equal(t, http.StatusOK, rec.Code)
+	logs := h.usageRepo.snapshot()
+	require.Len(t, logs, 1)
+	require.NotNil(t, logs[0].SessionID)
+	require.Equal(t, sessionID, *logs[0].SessionID)
+	require.NotNil(t, logs[0].ForkIdentity)
+	require.Equal(t, sessionID+":child", logs[0].ForkIdentity.ThreadID)
+	require.NotEmpty(t, logs[0].ForkIdentity.Scope())
+}
+
 // poolKimiAccount 纯 OpenAI 族（CC 协议）kimi 账号：池选中后委派 ForwardAsAnthropic。
 func poolKimiAccount(id int64, groupID int64, priority int) *service.Account {
 	return &service.Account{

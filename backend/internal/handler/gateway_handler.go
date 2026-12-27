@@ -164,6 +164,7 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 	}
 
 	originalUsageSessionID := service.ExtractPersonalUsageSessionID(c, body)
+	originalUsageIdentity := service.ExtractPersonalUsageMessagesIdentity(c, body)
 	setOpsRequestContext(c, "", false)
 
 	bodyRef := service.NewRequestBodyRef(body)
@@ -649,6 +650,7 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 					UserAgent:          userAgent,
 					IPAddress:          clientIP,
 					SessionID:          sessionID,
+					ForkIdentity:       originalUsageIdentity,
 					RequestPayloadHash: requestPayloadHash,
 					ForceCacheBilling:  forceCacheBilling,
 					APIKeyService:      h.apiKeyService,
@@ -1241,6 +1243,7 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 						UserAgent:          userAgent,
 						IPAddress:          clientIP,
 						SessionID:          sessionID,
+						ForkIdentity:       originalUsageIdentity,
 						RequestPayloadHash: requestPayloadHash,
 						ForceCacheBilling:  forceCacheBilling,
 						CyberBlocked:       cyberBlocked,

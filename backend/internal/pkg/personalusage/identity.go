@@ -46,7 +46,7 @@ func DisplayIdentity(identity *Identity, info SessionInfo) IdentityDisplay {
 // guardian request in the same window.
 // Tool calls retain display metadata but never enter the comparison index.
 func (i *Identity) Scope() string {
-	if i == nil || i.ThreadID == "" || i.Kind == "tool" {
+	if i == nil || i.ThreadID == "" || i.Kind == "tool" || i.Kind == "auxiliary" {
 		return ""
 	}
 	kind := i.Kind

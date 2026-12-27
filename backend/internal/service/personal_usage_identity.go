@@ -84,6 +84,10 @@ func (s *UsageService) PersonalUsageIdentities(ctx context.Context, userID int64
 
 func PersonalUsageTitleID(row UsageLog, identity *personalusage.Identity) string {
 	if identity != nil && identity.ThreadID != "" {
+		if identity.Source == personalUsageClaudeCodeSource {
+			sessionID, _, _ := strings.Cut(identity.ThreadID, ":")
+			return sessionID
+		}
 		return identity.ThreadID
 	}
 	if identity != nil && identity.Subagent != "" && !IsPersonalUsageTool(row, identity) {
@@ -98,7 +102,7 @@ func PersonalUsageTitleID(row UsageLog, identity *personalusage.Identity) string
 }
 
 func PersonalUsageMonitoringStatus(row UsageLog, identity *personalusage.Identity, status string) string {
-	if IsPersonalUsageTool(row, identity) {
+	if IsPersonalUsageTool(row, identity) || (identity != nil && identity.Kind == "auxiliary") {
 		return "not_comparable"
 	}
 	if status != "ready" {

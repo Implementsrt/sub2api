@@ -1615,7 +1615,7 @@ func (h *OpenAIGatewayHandler) Messages(c *gin.Context) {
 		return
 	}
 
-	originalUsageIdentity := service.ExtractPersonalUsageIdentity(c, body)
+	originalUsageIdentity := service.ExtractPersonalUsageMessagesIdentity(c, body)
 	originalUsageSessionID := service.ExtractPersonalUsageSessionID(c, body)
 	modelResult := gjson.GetBytes(body, "model")
 	if !modelResult.Exists() || modelResult.Type != gjson.String || modelResult.String() == "" {
