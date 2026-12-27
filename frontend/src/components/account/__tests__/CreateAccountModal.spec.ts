@@ -568,6 +568,7 @@ describe('CreateAccountModal OpenAI long-context billing', () => {
   it('shows the Codex request compression toggle only for OpenAI OAuth accounts', async () => {
     const wrapper = mountModal()
     await selectButtonByText(wrapper, 'OpenAI')
+    await selectButtonByText(wrapper, 'admin.accounts.types.chatgptOauth')
 
     expect(wrapper.find('[data-testid="create-codex-request-compression-toggle"]').exists()).toBe(
       true
@@ -590,6 +591,7 @@ describe('CreateAccountModal OpenAI long-context billing', () => {
     importCodexSessionMock.mockClear()
     const wrapper = mountModal()
     await selectButtonByText(wrapper, 'OpenAI')
+    await selectButtonByText(wrapper, 'admin.accounts.types.chatgptOauth')
     await wrapper.get('[data-testid="create-codex-request-compression-toggle"]').trigger('click')
     await wrapper.get('form#create-account-form input[type="text"]').setValue('Codex import')
     await wrapper.get('form#create-account-form').trigger('submit.prevent')
@@ -609,6 +611,7 @@ describe('CreateAccountModal OpenAI long-context billing', () => {
     importCodexSessionMock.mockClear()
     const wrapper = mountModal()
     await selectButtonByText(wrapper, 'OpenAI')
+    await selectButtonByText(wrapper, 'admin.accounts.types.chatgptOauth')
     expect(wrapper.find('[data-testid="create-codex-video-read-bridge-select"]').exists()).toBe(true)
 
     await wrapper.findComponent('[data-testid="create-codex-video-read-bridge-select"]').vm.$emit('update:modelValue', 'enabled')
@@ -1552,6 +1555,7 @@ describe('CreateAccountModal OpenAI ignore default service_tier downgrade', () =
 
     const wrapper = mountModal()
     await selectButtonByText(wrapper, 'OpenAI')
+    await selectButtonByText(wrapper, 'admin.accounts.types.chatgptOauth')
     expect(
       wrapper.find('[data-testid="openai-ignore-default-service-tier-downgrade-toggle"]').exists()
     ).toBe(false)
